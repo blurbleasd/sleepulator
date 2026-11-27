@@ -180,14 +180,21 @@ Install via Xcode onto the device (not the simulator). Then:
    (§3U.12).
 
 ### D. Night Limiter (acceptance for enabling by default)
-`AppConfig.nightLimiterEnabled` ships `false` until this passes and is logged below.
+`AppConfig.nightLimiterEnabled` ships `false` until this passes and is logged below. Since
+2026-11-27 the limiter rides the level first (`NightLeveler`), then clips at -3 dBFS: the ceiling
+alone took nothing off a loud ad in an offline run (unit-tested and simulated only).
 1. Turn the limiter on (Settings ▸ Podcasts at night ▸ Soften loud moments ▸ **Always**). Play a
    podcast episode with a known loud spot (dynamic ad read, intro sting), phone locked, at a low
    comfortable volume.
-   ✅ The spike is audibly tamed; speech stays intelligible; no pumping/distortion.
-2. Let it run ≥ 1 hour locked. ✅ No glitches, dropouts, or battery anomalies
+   ✅ The ad or sting comes in at most a little louder than the show; speech stays intelligible;
+   no pumping, breathing between words or distortion. The show itself plays quieter than with the
+   limiter off (about 7 dB offline): turn the volume up once, that's expected.
+2. Switch to **Off** and back to **Always** during a loud spot. ✅ Off brings it back at full
+   level; Always softens it again within a second or two. The level steps at the switch.
+3. Let it run ≥ 1 hour locked. ✅ No glitches, dropouts, or battery anomalies
    (the tap must never block the real-time thread).
-3. Settings ▸ Podcasts at night ▸ Soften loud moments ▸ **While sleeping**: ✅ on in Sleep, off in
+4. While Focus is hidden, the choice offers only Off and Always (a phone that had While sleeping
+   shows Always). With Focus on: Soften loud moments ▸ **While sleeping**: ✅ on in Sleep, off in
    Focus, mid-playback switch is clean. **Always** stays on in Focus; **Off** stays off in Sleep.
 
 ### E. All-night soak

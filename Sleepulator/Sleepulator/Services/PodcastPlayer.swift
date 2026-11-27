@@ -37,6 +37,9 @@ struct LimiterState {
     /// render thread by this tap.
     var heartbeat: UnsafeMutablePointer<TapHeartbeat>?
     var player: Unmanaged<PodcastPlayer>?
+    /// The limiter's softening stage, ahead of the peak ceiling (`NightLeveler`). Rebuilt for
+    /// the stream's real sample rate in `prepare()`.
+    var leveler: NightLeveler
 }
 
 /// Proof-of-life counters the limiter tap bumps on the render thread (plain stores — no lock,
@@ -1076,7 +1079,7 @@ final class PodcastPlayer: NSObject {
             clientInfo: UnsafeMutableRawPointer(Unmanaged.passUnretained(self).toOpaque()),
             init: { tap, clientInfo, tapStorageOut in
                 let state = UnsafeMutablePointer<LimiterState>.allocate(capacity: 1)
-                state.initialize(to: LimiterState(gain: 1.0, ceiling: 0.71, attackCoef: 0.01, releaseCoef: 0.0005, enabled: 1.0, volume: 0.0, volTarget: 1.0, volCoef: 0.000174, eqEnabled: 0.0, eqIntensity: 1.0, sampleRate: 48000, aHigh: 0.4076, aLow: 0.0207, lpHighL: 0, lpHighR: 0, lpLowL: 0, lpLowR: 0, heartbeat: nil, player: nil))
+                state.initialize(to: LimiterState(gain: 1.0, ceiling: 0.71, attackCoef: 0.01, releaseCoef: 0.0005, enabled: 1.0, volume: 0.0, volTarget: 1.0, volCoef: 0.000174, eqEnabled: 0.0, eqIntensity: 1.0, sampleRate: 48000, aHigh: 0.4076, aLow: 0.0207, lpHighL: 0, lpHighR: 0, lpLowL: 0, lpLowR: 0, heartbeat: nil, player: nil, leveler: NightLeveler(sampleRate: 48000)))
                 tapStorageOut.pointee = UnsafeMutableRawPointer(state)
 
                 if let clientInfo = clientInfo {
@@ -1132,6 +1135,7 @@ final class PodcastPlayer: NSObject {
                 // play/resume fade-in, run on the render thread so no main-queue stall can leave
                 // it stranded below target (see `beginFadeIn`).
                 state.pointee.volCoef = 1 - exp(-1 / (0.12 * sr))
+                state.pointee.leveler = NightLeveler(sampleRate: sr)
             },
             unprepare: { tap in },
             process: { tap, numberFrames, flags, bufferListInOut, numberFramesOut, flagsOut in
@@ -1212,6 +1216,11 @@ final class PodcastPlayer: NSObject {
                     }
 
                     if limiterOn {
+                        // Ride the level first (a loud ad is dense, not peaky), then the ceiling.
+                        let soften = state.pointee.leveler.next(left: valL, right: valR)
+                        valL *= soften
+                        valR *= soften
+
                         var peak = max(abs(valL), abs(valR))
                         if peak < 1e-7 { peak = 0 }
 

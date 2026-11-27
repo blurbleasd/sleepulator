@@ -4530,6 +4530,15 @@ final class SettingsRulesTests: XCTestCase {
         }
     }
 
+    func testWithFocusHiddenWhileSleepingIsAlways() {
+        XCTAssertEqual(LimiterChoice.options(focusAvailable: true), LimiterChoice.allCases)
+        XCTAssertEqual(LimiterChoice.options(focusAvailable: false), [.off, .always])
+        // A phone that chose While sleeping before Focus was hidden shows a choice it can see.
+        XCTAssertEqual(LimiterChoice.shown(nightLimiter: true, byMode: true, focusAvailable: false), .always)
+        XCTAssertEqual(LimiterChoice.shown(nightLimiter: true, byMode: true, focusAvailable: true), .whileSleeping)
+        XCTAssertEqual(LimiterChoice.shown(nightLimiter: false, byMode: false, focusAvailable: false), .off)
+    }
+
     func testMinutesAreSingularForOne() {
         XCTAssertEqual(SettingsCopy.minutes(1), "1 minute")
         XCTAssertEqual(SettingsCopy.minutes(5), "5 minutes")
