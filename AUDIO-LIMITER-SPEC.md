@@ -1,6 +1,8 @@
 # Sleepulator — on-device loudness limiting (replaces Sleep Safe)
 
-> **Status note:** Fully implemented and verified in the native iOS app. All three parts (A, B, C) are complete. The Sleep Safe proxy has been removed, and the on-device limiters (podcast tap and generative dynamics processor) are active.
+> **Status note:** All three parts (A, B, C) are implemented. The Sleep Safe proxy has been removed, and the on-device limiters (podcast tap and generative dynamics processor) are in the app. The podcast limiter ships **off** and hasn't passed on a phone yet (TESTING.md §3D).
+>
+> **2026-11-27, the leveler:** an offline run of A's loop on synthetic speech (a mastered show, and an ad 5 dB louder at the same -1 dBFS peak) took 0 dB off the ad: a -3 dBFS feedback ceiling can't tell a dense ad from the show. A now runs a feed-forward RMS leveler ahead of the ceiling, the "night mode" stage below but steeper (`NightLeveler`: ratio 10 above -24 dBFS RMS, 15 dB at most, ~70 ms in, 1.5 s out). Offline, the ad comes out ~2 dB over the show instead of 5, and the show plays ~7 dB quieter.
 
 Scope: move loudness protection from the (now-orphaned) server proxy to a real-time on-device limiter,
 and remove the Sleep Safe proxy plumbing. Three parts:

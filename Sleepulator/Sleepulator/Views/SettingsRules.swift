@@ -22,6 +22,19 @@ enum LimiterChoice: CaseIterable {
         byMode ? .whileSleeping : (nightLimiter ? .always : .off)
     }
 
+    /// The choices Settings offers. With Focus hidden (`AppConfig.focusModeEnabled`) Sleep is the
+    /// only mode, so "While sleeping" would do just what "Always" does and isn't offered.
+    static func options(focusAvailable: Bool) -> [LimiterChoice] {
+        focusAvailable ? allCases : [.off, .always]
+    }
+
+    /// The choice Settings shows for the stored flags. A stored "While sleeping" reads as
+    /// "Always" while Focus is hidden: it keeps the limiter on in Sleep, the only mode.
+    static func shown(nightLimiter: Bool, byMode: Bool, focusAvailable: Bool) -> LimiterChoice {
+        let choice = from(nightLimiter: nightLimiter, byMode: byMode)
+        return choice == .whileSleeping && !focusAvailable ? .always : choice
+    }
+
     /// The flags to store. `nightLimiter` is nil when following the mode, which sets it itself
     /// (`AudioEngine.applyLimiterForMode`, on for Sleep and off for Focus).
     var flags: (byMode: Bool, nightLimiter: Bool?) {

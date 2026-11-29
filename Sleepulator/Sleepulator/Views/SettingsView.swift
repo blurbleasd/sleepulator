@@ -46,7 +46,10 @@ struct SettingsView: View {
     /// "Soften loud moments" as one choice over the two stored flags (`LimiterChoice`).
     private var limiterChoice: Binding<LimiterChoice> {
         Binding(
-            get: { LimiterChoice.from(nightLimiter: settings.nightLimiter, byMode: settings.limiterByMode) },
+            get: {
+                LimiterChoice.shown(nightLimiter: settings.nightLimiter, byMode: settings.limiterByMode,
+                                    focusAvailable: AppConfig.focusModeEnabled)
+            },
             set: { choice in
                 let flags = choice.flags
                 // Following the mode sets the limiter itself (onLimiterByMode → applyLimiterForMode).
@@ -248,8 +251,10 @@ struct SettingsView: View {
             // sounds, and whether the next one starts. The hold used to sit in the daytime
             // Podcasts section, worded like the timer's one-off "Stop after this episode", which
             // stops everything.
-            choiceRow("Soften loud moments", note: "Keeps a sudden loud moment from waking you.",
-                      selection: limiterChoice, options: LimiterChoice.allCases) { $0.title }
+            choiceRow("Soften loud moments",
+                      note: "Evens out loud ads and stings so they don't wake you. Podcasts play a little quieter.",
+                      selection: limiterChoice,
+                      options: LimiterChoice.options(focusAvailable: AppConfig.focusModeEnabled)) { $0.title }
             settingToggle("Soften harsh highs and boomy lows", note: "Gentler voices at low volume.", isOn: $settings.sleepEQ)
             if settings.sleepEQ {
                 VStack(alignment: .leading, spacing: UI.sm) {

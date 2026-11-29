@@ -46,6 +46,9 @@ code a rule protects. If the two disagree, this file wins.
     finishes if its page closes.
 - **Widget** `SleepulatorWidget/`: the sleep-timer and Pomodoro Live Activities, the Resume widget.
 - **Unit tests** `SleepulatorTests/` (XCTest; `grep -h 'class .*XCTestCase' Sleepulator/SleepulatorTests/*.swift` lists the suites):
+  - A new test file needs its own four lines in `project.pbxproj` (copy `NightLevelerTests`'s):
+    the app's folders are synchronized, this target's aren't, and `-only-testing` on a file the
+    target lacks runs nothing and still passes.
   - A new scene's shader goes in `MetalShaders.known` (`MetalShadersTests` checks it against the
     compiled `[[stitchable]]` functions).
   - Tests that write the queue, mixes or places keep their own temp-dir store
@@ -137,7 +140,9 @@ code a rule protects. If the two disagree, this file wins.
   the timer republishes at 1 Hz in `SleepTimerService.tick`). Give a view `@ObservedObject var
   audio` only if it displays engine state.
 - **The Night Limiter** is loudness-bounded so a podcast spike can't wake you, and can follow the
-  mode (on for Sleep, off for Focus). A tap that can't attach fails open
+  mode (on for Sleep, off for Focus). It rides the level first (`NightLeveler`, unit-tested), then
+  clips at -3 dBFS: the ceiling alone took nothing off a loud ad, which is dense, not peaky (the
+  offline run is in `NightLeveler`'s doc comment). A tap that can't attach fails open
   (`PodcastPlayer.onLimiterUnavailable` → `AudioEngine.limiterOffForStream`): one dim line in the
   full player, only with the limiter on, never a `playbackNote`.
 - **The podcast `AVPlayer` is disposable.** Every item carries the limiter tap (volume and the

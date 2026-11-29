@@ -20,7 +20,8 @@ Sections follow CLAUDE.md's order.
   out at 12:41 AM".
 - `TonightShelfView` is titled "Tonight" in Sleep and "Continue" in Focus.
 - `LimiterChoice` maps Soften loud moments (Off / While sleeping / Always) onto the two stored
-  limiter flags. `StereoWidth` has four named stops. `SettingsOrder` puts the current mode's
+  limiter flags. While Focus is hidden it offers only Off and Always, and a stored While sleeping
+  reads as Always (`options(focusAvailable:)`, `shown`). `StereoWidth` has four named stops. `SettingsOrder` puts the current mode's
   sections first and folds the other mode's.
 - Settings ▸ Backup & support order: Backup; Troubleshooting (Send feedback, Reports from iOS, the
   playback log); Support Sleepulator last (tips, Rate, the build line).
