@@ -299,12 +299,42 @@ From `CLAUDE.md`; none of them change here.
 
 - The glance's "+15 min" and volume faders (the next step, with its own brief:
   `docs/designs/GLANCE-MORE-TIME-AND-VOLUME.md`; needs a bedside pass).
-- Tinting large titles, switch knobs and idle tab icons into the palette. Needs a check of what
-  iOS 26 allows first.
-- Docking the mini-player to the tab bar on iOS 26, and one fixed name for the first tab. Needs a
-  check of how the tab bar's bottom accessory behaves in an app that still supports iOS 17.
+- Tinting large titles and switch knobs into the palette. Idle tab icons can't be tinted (see
+  "Checked for the later steps" below).
+- Docking the mini-player to the tab bar, and one fixed name for the first tab. Possible on
+  iOS 26.1 and later only (see below).
 - Focus's screens.
 - The wording drift found by the critique, beyond the time-left phrase above.
+
+## Checked for the later steps (2026-11-29)
+
+Read from the installed SDK (Xcode 27.2, iOS 27.2 SDK), Apple's documentation and Apple's developer
+forums. Nothing here was tried in a simulator or on a phone.
+
+**What the app can tint**
+
+| Thing | Possible? | How, and what is known |
+|---|---|---|
+| Large titles (Podcasts, Settings) | Yes | iOS 26 and later: `ToolbarItem(placement: .largeTitle)` takes the app's own view, so the title can be cream. Apple's docs: it shows when the bar draws its title out of line and wins over `navigationTitle`. Forum reports: it needs a `navigationTitle` set, and with `.inlineLarge` on iOS 26.5 the collapsed bar loses its title. iOS 17 to 25: draw the title as the page's first row, or set `UINavigationBarAppearance.largeTitleTextAttributes`. Drawing the title in the page works on every version. |
+| Switch knobs | Yes, by drawing the switch | SwiftUI has no setting for the knob. `UISwitch.thumbTintColor` is still in the SDK and not deprecated, but nothing found says the iOS 26 switch honours it; try it in the simulator before relying on it. The certain route is the app's own `ToggleStyle` for its 11 switches, with VoiceOver still reading a switch. |
+| Idle tab icons and labels | No | An Apple engineer on the forums: `unselectedItemTintColor` isn't compatible with Liquid Glass tab bars. Developers report `UITabBarAppearance`'s normal icon colour is ignored on iOS 26, and the normal title colour still is on the iOS 27 beta. Only the selected colour works. The ways round it are a hand-built tab bar (against the decision to keep the system tabs) or showing the bar less (`tabBarMinimizeBehavior(.onScrollDown)`; it is already hidden during play on Home and under the veil). |
+
+**The tab bar's bottom accessory (for the docked mini-player)**
+
+- `tabViewBottomAccessory(content:)` is iOS 26.0 and later. `tabViewBottomAccessory(isEnabled:content:)`
+  is iOS 26.1 and later; it is the only supported way to hide the accessory. On 26.0, and on 26.1
+  with the first form, an empty or conditional accessory still shows.
+- With an iOS 17 minimum it compiles behind `if #available(iOS 26.1, *)`. Older systems keep today's
+  floating bar, so there are two paths to keep working.
+- Apple's docs: on iPhone the accessory sits above the tab bar at normal size, and in line with it
+  when the bar is collapsed. `tabViewBottomAccessoryPlacement` in the environment tells the content
+  which (`.expanded` or `.inline`), so the mini-player needs a compact in-line form.
+- The docs don't say what happens when the tab bar is hidden. One forum report says hiding the tab
+  bar leaves the accessory showing, so the Home screensaver would have to turn it off itself.
+- The app supplies the content; the glass behind it is the system's, and its brightness isn't the
+  app's to set.
+- To look at in the simulator when it is built: the accessory while the tab bar is hidden, whether
+  lists still need the measured clearance, and how it looks with nothing loaded.
 
 ## Open
 
