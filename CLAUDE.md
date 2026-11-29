@@ -153,7 +153,7 @@ code a rule protects. If the two disagree, this file wins.
   never marks played or deletes the download, and plays on with Auto-Play off. Failures carry their
   episode id; `handlePodcastFailure` ignores one from a replaced item.
 - **A pause during a load sticks.** `PodcastPlayer.play()` arms `playWhenLoaded` (it plays only
-  after the tap attach, up to 1.5 s, and the resume-seek); `pause()` / `stop()` clear it. Mid-load,
+  after the tap attach, up to 6 s (`trackLoadTimeoutSeconds`), and the resume-seek); `pause()` / `stop()` clear it. Mid-load,
   `resume()` / `toggle()` act on the pending load, never the previous item. Engine pauses that
   aren't a tap on a control showing `isPodPlaying` (a call, headphones out, Pause All, Apple Music)
   read `podcastIsPlayingOrStarting`.

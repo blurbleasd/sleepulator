@@ -154,7 +154,7 @@ final class PodcastPlayer: NSObject {
     /// (backgroundTick) is intentionally NOT gated by this — it must keep firing across a swap.
     private(set) var isLoadingItem = false
     /// Whether the load in flight starts playing once its item is in. `play()` sets it; `pause()`
-    /// and `stop()` clear it. The load awaits the tap attach (up to 1.5 s) and the resume-seek
+    /// and `stop()` clear it. The load awaits the tap attach (up to `trackLoadTimeout`) and the resume-seek
     /// before it plays, and it used to play regardless: a lock-screen or AirPods pause, a call, or
     /// the sleep timer's terminal stop in that window was undone, and the next episode started
     /// after everything had stopped.
@@ -390,7 +390,8 @@ final class PodcastPlayer: NSObject {
         
         preloadTapTask?.cancel()
         preloadTapTask = Task { @MainActor [weak self] in
-            _ = await self?.attachLimiterTap(to: item)
+            // Quiet: a miss here isn't one. play() attaches again if this hasn't, and says so then.
+            _ = await self?.attachLimiterTap(to: item, reportMiss: false)
         }
     }
     
@@ -409,6 +410,10 @@ final class PodcastPlayer: NSObject {
         if let pre = preloadedItem, (pre.asset as? AVURLAsset)?.url.absoluteString == url {
             playerItem = pre
             preloadedItem = nil
+            // An attach still waiting on the preload (a skip right after it began) would race this
+            // load's own and put a second tap on the item: this load attaches it instead.
+            preloadTapTask?.cancel()
+            preloadTapTask = nil
         } else {
             guard let nsurl = URL(string: url) else {
                 // An enclosure URL that won't even parse. Say so rather than returning silently:
@@ -1033,16 +1038,31 @@ final class PodcastPlayer: NSObject {
     
     // MARK: - Night Limiter Tap
     
+    /// How long a load waits for the item's audio track before it plays without the limiter tap
+    /// (and so without the limiter, its volume going through `player.volume` with no fade). It was
+    /// 1.5 s, and on the phone (2026-11-27 and 28) each first stream after a launch or an idle
+    /// stretch missed it: three episodes, an hour each, played with no limiter. Waiting costs
+    /// little: the stream can't play before its track loads anyway (the same first bytes), so it
+    /// only starts buffering a moment later than it would have. A server that hangs takes this
+    /// long to show it.
+    nonisolated static let trackLoadTimeoutSeconds: Double = 6
+
+    /// The track load outlasted `trackLoadTimeoutSeconds`. Its own type, so a load superseded by a
+    /// newer one (a `CancellationError`) isn't logged as a stream that missed the limiter.
+    private nonisolated struct TrackLoadTimedOut: Error {}
+
+    /// - Parameter reportMiss: false for the gapless preload: `play()` attaches again if the
+    ///   preload didn't, and only its miss is the stream's.
     @discardableResult
-    private func attachLimiterTap(to item: AVPlayerItem) async -> Bool {
+    private func attachLimiterTap(to item: AVPlayerItem, reportMiss: Bool = true) async -> Bool {
         do {
             let result = try await withThrowingTaskGroup(of: AVAssetTrack?.self) { group in
                 group.addTask {
                     try await item.asset.loadTracks(withMediaType: .audio).first
                 }
                 group.addTask {
-                    try await Task.sleep(nanoseconds: 1_500_000_000)
-                    throw CancellationError()
+                    try await Task.sleep(nanoseconds: UInt64(Self.trackLoadTimeoutSeconds * 1_000_000_000))
+                    throw TrackLoadTimedOut()
                 }
                 let firstResult = try await group.next()
                 group.cancelAll()
@@ -1058,14 +1078,20 @@ final class PodcastPlayer: NSObject {
                     item.audioMix = mix
                     return true
                 }
-                Log.audio.error("night limiter off: MTAudioProcessingTap creation failed for this stream")
-            } else {
+                if reportMiss { Log.audio.error("night limiter off: MTAudioProcessingTap creation failed for this stream") }
+            } else if reportMiss {
                 Log.audio.notice("night limiter off: no audio track loaded for this stream")
             }
+        } catch is TrackLoadTimedOut {
+            if reportMiss {
+                Log.audio.notice("night limiter off: track load timed out (\(Int(Self.trackLoadTimeoutSeconds), privacy: .public)s) for this stream")
+            }
         } catch is CancellationError {
-            Log.audio.notice("night limiter off: track load timed out (1.5s) for this stream")
+            // Superseded by a newer load (or the preload handed to play()): not this stream's miss.
         } catch {
-            Log.audio.error("night limiter off: track load failed — \(error.localizedDescription, privacy: .public)")
+            if reportMiss {
+                Log.audio.error("night limiter off: track load failed — \(error.localizedDescription, privacy: .public)")
+            }
         }
         return false
     }

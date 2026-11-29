@@ -4233,7 +4233,8 @@ final class PodcastFailureStreakTests: XCTestCase {
 }
 
 /// A pause, a stop or a call while an episode is still loading must stick. The load awaits the
-/// limiter tap (up to 1.5 s) and the resume-seek, then used to play regardless, undoing the pause.
+/// limiter tap (up to `trackLoadTimeoutSeconds`) and the resume-seek, then used to play regardless,
+/// undoing the pause.
 /// Real AVPlayer (simulator), like `PodcastPlayerRebuildTests`.
 @MainActor
 final class PodcastLoadHoldTests: XCTestCase {
@@ -4284,6 +4285,20 @@ final class PodcastLoadHoldTests: XCTestCase {
         let playing = await waitUntil { (p.currentPositionSeconds ?? 0) > 0.5 }
         XCTAssertTrue(playing)
         XCTAssertEqual(reports.last, true)
+    }
+
+    /// The gapless preload hands its item to play() with the tap's attach still pending (a skip
+    /// right after it began): play() cancels the preload's attach and makes its own, so the item
+    /// still carries the tap (the limiter, the volume and the sleep fade live there).
+    func testAPreloadHandedOverMidAttachStillGetsTheTap() async {
+        let p = PodcastPlayer()
+        defer { p.stop() }
+        p.preload(url: fileURL.absoluteString)
+        p.play(url: fileURL.absoluteString, id: "pre-\(UUID().uuidString)", title: "Preloaded", resume: false)
+        let landed = await waitUntil { p.hasPlayer && !p.isLoadingItem }
+        XCTAssertTrue(landed, "the load lands")
+        XCTAssertNotNil(p.currentItem?.audioMix, "the preloaded item played without the tap")
+        XCTAssertEqual(p.currentItem?.audioMix?.inputParameters.count, 1)
     }
 
     func testTheTimersStopDuringAnAutoAdvanceIsNotUndone() async {

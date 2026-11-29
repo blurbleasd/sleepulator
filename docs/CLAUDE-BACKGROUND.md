@@ -122,6 +122,11 @@ Why the rules:
 - **A pause during a load:** before `playWhenLoaded`, a lock-screen pause, a call or the timer's
   terminal stop during an auto-advance was undone, and the playing edge could arm a fresh night
   timer.
+- **The tap's 6 s window** (`trackLoadTimeoutSeconds`): at 1.5 s, each first stream after a launch
+  or an idle stretch missed it on the phone (2026-11-27 and 28). Those episodes played for an hour
+  with no limiter. The stream can't play before its track loads anyway, so the longer wait costs
+  little. The preload's miss isn't logged (play() attaches again), and a superseded load's
+  cancellation isn't logged as a timeout.
 - **Item-level news:** `.AVPlayerItemDidPlayToEndTime` arrived off main after a Next had swapped
   the next episode in; filed under `currentId`, it marked the NEW episode played and deleted its
   download.
