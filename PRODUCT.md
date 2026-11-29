@@ -17,7 +17,9 @@ Focus for desk work; Focus is frozen for now.
 
 Most nights they change all three parts of the night before pressing play: which podcast episode
 plays, the sound mix (mainly to balance it against that episode's loudness, which varies from
-episode to episode), and how long the night runs.
+episode to episode), and how long the night runs. They use saved mixes most nights. They choose
+the episode in four ways: carrying on from last night, the next or newest one, browsing a show's
+recent episodes, and from the queue. They rarely pause or skip the podcast on its own.
 
 ## Product Purpose
 

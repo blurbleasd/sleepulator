@@ -1,6 +1,7 @@
 # Tonight: three rows and one sheet
 
-**Status:** design brief, confirmed by the user on 2026-11-29. Nothing is built.
+**Status:** design brief, confirmed by the user on 2026-11-29, with a second round of decisions the
+same day (below). Nothing is built. The build waits for PR #54 to merge.
 **Source:** the whole-app critique of 2026-11-29 (26/40), first priority issue: "one night, three
 apps". Product record: `PRODUCT.md`.
 
@@ -15,12 +16,19 @@ see or set it. The sound bed, the podcast and the timer are separate systems:
   sheet, the player's own copy of that sheet, and "+15m".
 - The line "Resume · Brown · All night ›" names the sound but opens only the timer.
 
-The user's typical night (their answer, 2026-11-29): they change all three before pressing play,
-the episode, the sounds and the length. On the sounds, in their words: "i tend to have to adjust
-the mix depending on that particular episode's volume". So the nightly adjustment is the podcast's
-level against the sounds.
+The user's typical night (their answers, 2026-11-29):
+
+- They change all three before pressing play: the episode, the sounds and the length.
+- On the sounds, in their words: "i tend to have to adjust the mix depending on that particular
+  episode's volume". The nightly adjustment is the podcast's level against the sounds.
+- They use saved mixes most nights.
+- They choose the episode in four ways: carrying on from last night, the next or newest one,
+  browsing a show's recent episodes, and from the queue.
+- They rarely pause or skip the podcast on its own.
 
 ## Decisions the user made (2026-11-29)
+
+First round:
 
 1. Design "Tonight" first: three rows under the orb and one sheet.
 2. Keep the three tabs for now. (Docking the mini-player to the tab bar and giving the first tab
@@ -33,41 +41,62 @@ level against the sounds.
 6. The glance gets "Pause" and "+15m" in a separate, later step. This work does not change the
    glance or the veil.
 
-Stated to the user and not objected to: the ring stays the hands-on way to set the length;
-Backdrop moves to Settings ▸ Display; the Breathing exercise moves to Settings ▸ Sleep.
+Second round:
+
+7. Pausing or skipping the podcast on its own may take two taps from Home (the Listening row, then
+   the control). Home has one play button.
+8. The Listening row names the episode by its title, cut short at the end. The show's name is on
+   the Listening page.
+9. The Listening page must serve all four ways of choosing an episode without leaving the sheet.
+10. Saved mixes stay at the top of the Sounds page. "Podcast volume" is pinned with "Overall
+    volume" at the bottom of every page.
+11. Build it behind a switch in the code, so the old Sleep Home is one line away. Delete the old
+    path once the new one has held for a week of nights.
+12. Build after PR #54 has merged, from main. One change at a time on the phone.
+13. Step 1 goes on the phone and is lived with before step 2 is built.
+
+Stated to the user and not objected to:
+
+- The ring stays the hands-on way to set the length. Its track and handle get stronger; how much is
+  judged on the phone at night.
+- Backdrop moves to Settings ▸ Display. The Breathing exercise moves to Settings ▸ Sleep.
+- The corner mode switch opens a two-item menu (Sleep, Focus) and doesn't flip on a tap.
+- The shrunk ring above the sheet only shows the length; setting it there is the Ends page's job.
 
 ## What success looks like
 
 - **One sentence, always visible.** Home says the whole night in three lines.
 - **One tap to any part.** Each line opens the sheet on the page that sets it.
 - **One transport on Home.** The orb starts and pauses the whole night.
-- **The balance is one tap away.** "Podcast volume" is on both the Sounds and Listening pages, and
-  "Overall volume" is pinned at the bottom of every page.
+- **The balance is one tap away, in thumb reach.** "Podcast volume" and "Overall volume" are pinned
+  at the bottom of every page.
+- **Tonight's episode is chosen without leaving the sheet.**
 
 ## The design
 
 ### Home (Sleep)
 
 ```
-┌──────────────────────────────┐
-│ (moon)                       │   corner mode switch, top left
-│                              │
-│           ╭──────╮           │
-│          │   ▶    │          │   ring + orb, centre a little above the middle
-│           ╰──────╯           │
-│   Last night · 7 h 20 min    │   morning line / first-run card / tip card band
-│ ──────────────────────────── │
-│ Sounds          Brown + Deep ›│
-│ ──────────────────────────── │
-│ Listening  Sleep With Me · 58 min ›│
-│ ──────────────────────────── │
-│ Ends               All night ›│
-│                              │
-│   [ Home | Podcasts | Settings ]   tab bar, unchanged
-└──────────────────────────────┘
+┌──────────────────────────────────┐
+│ (moon)                           │   corner mode switch, top left
+│                                  │
+│            ╭──────╮              │
+│           │   ▶    │             │   ring + orb, centre a little above the middle
+│            ╰──────╯              │
+│    Last night · 7 h 20 min       │   morning line / first-run card / tip card band
+│ ──────────────────────────────── │
+│ Sounds              Brown + Deep ›│
+│ ──────────────────────────────── │
+│ Listening  Ship in a Bottle… · 58 min left ›│
+│ ──────────────────────────────── │
+│ Ends                   All night ›│
+│                                  │
+│    [ Home | Podcasts | Settings ]    tab bar, unchanged
+└──────────────────────────────────┘
 ```
 
-- The ring and orb stay as the centre. The ring stays the direct way to set the length.
+- The ring and orb stay as the centre. The ring stays the direct way to set the length, with a
+  stronger track and a larger handle.
 - Three rows sit under them, above the tab bar, in thumb reach: **Sounds**, **Listening**,
   **Ends**. Each is a full-width tap target (48 pt or more) with a dim label and its value in
   cream, separated by hairlines. Plain rows: no glass cards, no capsules.
@@ -76,23 +105,26 @@ Backdrop moves to Settings ▸ Display; the Breathing exercise moves to Settings
 - The morning line keeps its rule (at rest, mornings only) and sits between the ring and the rows.
   The first-run card and the tip card use the same band.
 - The Sleep/Focus switch becomes a small moon button in the top-left corner (44 pt target). It
-  keeps today's confirm when a session is live. Focus Home shows the same corner button and is
-  otherwise unchanged.
+  opens a two-item menu, Sleep and Focus, with the current one marked: a lone moon doesn't say
+  whether it means "you're in Sleep" or "go to Sleep". Choosing the other mode keeps today's
+  confirm when a session is live. Focus Home shows the same corner button and is otherwise
+  unchanged.
 - While playing, the rows stay as the status and fade with the rest of Home after 3 seconds, as
   the controls do today.
 
 ### The Tonight sheet
 
 ```
-        ( ring + orb, shrunk and lifted, whole, still tappable )
-┌──────────────────────────────┐
-│ [Sounds] Listening  Ends   ✕ │   header: three-part page control + close mark
-│                              │
-│   …the page…                 │
-│                              │
-│ ──────────────────────────── │
-│ Overall volume  ●──────────  │   pinned on every page
-└──────────────────────────────┘
+        ( ring + orb, shrunk and lifted, whole; the orb still tappable )
+┌──────────────────────────────────┐
+│ [Sounds]  Listening   Ends     ✕ │   header: three-part page control + close mark
+│                                  │
+│   …the page…                     │
+│                                  │
+│ ──────────────────────────────── │
+│ Podcast volume  ●──────          │   pinned on every page (with an episode loaded)
+│ Overall volume  ●──────────      │   pinned on every page
+└──────────────────────────────────┘
 ```
 
 - One sheet, three pages. Tapping a row on Home lands on its page; tapping the header moves
@@ -100,36 +132,46 @@ Backdrop moves to Settings ▸ Display; the Breathing exercise moves to Settings
 - Half height and full height, as today's sheets. Over Home at half height the scene stays live
   and the orb stays tappable (today's `presentationBackgroundInteraction` behaviour).
 - With the sheet at half height over Home, the ring and orb shrink and lift so they sit whole
-  above it. Today both half-sheets cover the lower third of the orb.
+  above it. Today both half-sheets cover the lower third of the orb. Shrunk, the ring shows the
+  length and can't be dragged.
 - It closes by a swipe or the mark at the top right, like every sheet.
-- "Overall volume" (today's unlabelled master fader, with its mute button) is pinned at the bottom
-  of every page, with its label.
+- Two labelled faders are pinned at the bottom of every page: "Podcast volume" (only with an
+  episode loaded) above "Overall volume" (today's unlabelled master fader, with its mute button).
+  These are the two the user moves most nights, so they sit in thumb reach whichever page is open.
 
 ### Sounds page
 
 Top to bottom:
 
-1. Saved mixes as chips, with "Save" at the end (shown when a sound is on). Rename and delete stay
-   on long-press.
-2. "Podcast volume" (only with an episode loaded). A fader only, no switch: starting and pausing
-   the podcast belongs to the Listening page.
-3. The noise row, titled with its current sound ("Brown"), with its switch and fader. Its choices
+1. Saved mixes as chips, with "Save" at the end (shown when a sound is on). The user uses these
+   most nights. Rename and delete stay on long-press.
+2. The noise row, titled with its current sound ("Brown"), with its switch and fader. Its choices
    open whether the row is on or off; picking one turns the row on.
-4. "Add sound", as today (extra layers, only while the noise row is on).
-5. The binaural row, titled with its pick ("Deep") and a small "binaural beat" tag, with its switch
+3. "Add sound", as today (extra layers, only while the noise row is on).
+4. The binaural row, titled with its pick ("Deep") and a small "binaural beat" tag, with its switch
    and fader. Same rule for its choices.
 
-Not on this page: Breathing, Backdrop, anything that isn't a sound or a level.
+Not on this page: Breathing, Backdrop, the podcast's switch, anything that isn't a sound or a level.
 
 ### Listening page
 
-- Today's Now Playing, re-hosted: title and show, scrubber, skip and play, podcast volume, Up
-  Next, and the undo for long scrubs and queue removals.
-- At half height it is the compact player (small artwork, title, scrubber, transport, volume). At
-  full height it adds the 150 pt artwork and the whole queue.
-- With nothing loaded it shows the Podcasts tab's Tonight picks (Resume, "Back 5 min", Next) and
-  "Browse podcasts", which closes the sheet and opens the Podcasts tab. With an empty library:
-  "Add a podcast".
+It is the player and the place to choose tonight's episode.
+
+- **The player** is today's Now Playing, re-hosted: the episode's title and show, the scrubber,
+  skip and play, and the undo for long scrubs and queue removals. Its own volume fader is gone
+  (it's pinned below). At half height it is the compact player (small artwork, title, scrubber,
+  transport). At full height it adds the 150 pt artwork.
+- **Choosing**, under the player, in this order:
+  1. *Carry on* (only when last night's episode isn't the one loaded): Resume and "Back 5 min",
+     from the same rule as the Podcasts tab's Tonight shelf.
+  2. *Up next*: the queue, with today's reorder and remove.
+  3. *Recent from the show*: its latest five episodes, with "All episodes" opening the show's page
+     in the Podcasts tab.
+  4. "Browse podcasts", which closes the sheet and opens the Podcasts tab.
+- With nothing loaded, the choosing list is the page: Carry on and Next first. With an empty
+  library it says "Add a podcast".
+- Tapping an episode in these lists plays it now. When that replaces an episode that was playing,
+  the page's undo offers the way back to it.
 - Speed moves into a quieter menu.
 - The player's "Timer ends in…" line becomes a jump to the Ends page. The player's own copy of the
   timer sheet goes away.
@@ -150,14 +192,17 @@ Not on this page: Breathing, Backdrop, anything that isn't a sound or a level.
 | Row | Values |
 |---|---|
 | Sounds | "Off" · "Brown" · "Brown + Deep" · beyond two names, "Brown + Rain + 2 more" |
-| Listening | "Add a podcast" (empty library) · "Choose an episode" · "Up next: title" · "Show · 58 min left" · "Paused" · "Loading…" · "Couldn't play" · "Live" |
+| Listening | "Add a podcast" (empty library) · "Choose an episode" · "Up next: title…" · "Title… · 58 min left" · "Title… · paused" · "Loading…" · "Couldn't play" · "Live" |
 | Ends | "All night" · "45 min" (set, at rest) · "38 min left" · "With the episode" · "Sounds easing out" |
 
+- The Listening row names the episode by its title, cut short at the end so the time left always
+  shows.
 - At rest the rows say what Play would start (the last mix, as "Resume · …" does today).
 - First night: Sounds shows the starter mix, Listening says "Add a podcast", Ends says "All night".
 - One phrase for time left everywhere: "38 min left" replaces Home's "38m left" and the player's
   "Timer ends in 38 min". The glance uses the same words.
 - VoiceOver: each row is one button, for example "Sounds, Brown and Deep. Opens tonight's sounds."
+  The Listening row speaks the whole title.
 
 ## Layout rules
 
@@ -169,21 +214,30 @@ Not on this page: Breathing, Backdrop, anything that isn't a sound or a level.
 - The page control in the header: the system segmented control if it can be kept within the
   2 a.m. rule, otherwise the app's own (built like `ModeSwitcher`). Labels 15 pt or more.
 
-## Built in two steps
+## How it gets built
+
+**A way back.** The new Sleep Home sits behind one switch in `AppConfig` (as Focus did), on by
+default. The old Sleep Home (Build mix, the night line, the layer line, the mix drawer for Sleep,
+the timer sheet, the mini-player on Sleep Home) stays in the code and compiles. UI tests cover the
+new Home. Once the new Home has held for a week of nights, the old path and the switch are deleted.
+
+**Order.** The build starts from main after PR #54 (the leveler, Focus back on) has merged, so the
+phone changes one thing at a time. Step 1 is installed and lived with before step 2 is built.
 
 **Step 1: rows, corner switch, Sounds and Ends.**
-- Home's three rows and the corner mode switch.
-- The sheet with the Sounds and Ends pages and the pinned "Overall volume".
+- Home's three rows and the corner mode switch with its menu.
+- The sheet with the Sounds and Ends pages and the two pinned faders.
 - The Listening row opens today's Now Playing sheet (or the Podcasts tab when nothing is loaded).
-  The header's "Listening" does the same.
+  The header's "Listening" does the same. This is the awkward interim the user accepted.
 - Sleep Home no longer shows the mini-player (the Listening row replaces it). Focus Home and the
   other tabs keep it.
 - Backdrop moves to Settings ▸ Display; the Breathing exercise moves to Settings ▸ Sleep.
+- The ring's stronger track and handle.
 - "+15m" on Home (`BumpTimerButton`) stays until the glance has its own "+15m", so the
   last-two-minutes rescue is never missing in between.
 
 **Step 2: the Listening page.**
-- Now Playing's content becomes the Listening page.
+- Now Playing's content becomes the Listening page, with the choosing list under the player.
 - The sheet is owned at the app's top level (`ContentView`), so the mini-player on other tabs opens
   Tonight on Listening at full height.
 - The player's nested timer sheet is removed.
@@ -193,14 +247,15 @@ Not on this page: Breathing, Backdrop, anything that isn't a sound or a level.
 | Today | Becomes |
 |---|---|
 | `HomeView.buildMixButton`, `NightLine` (`Home/NightRing.swift`), `LayerPills`, the orb's `.contextMenu` | The three rows. New leaf views; the Ends row observes `SleepTimerService`, the Listening row observes `playbackProgress`, so `HomeView` and its Metal backdrop don't re-render each second (see `HomeView`'s note on `mixStore`). |
-| `ModeSwitcher` at the top of Home | A corner button. `requestMode`, `askModeSwitch` and the alert stay. Still gated by `AppConfig.focusModeEnabled`. |
-| `MixDrawer` (Sleep) | The Sounds page, reusing `MixPanel`, `WarmMixerRow`, `SavedMixesList`. `HomeBottomBar` becomes the pinned "Overall volume". Focus keeps `MixDrawer`. |
+| `ModeSwitcher` at the top of Home | A corner button with a `Menu`. `requestMode`, `askModeSwitch` and the alert stay. Still gated by `AppConfig.focusModeEnabled`. |
+| `MixDrawer` (Sleep) | The Sounds page, reusing `MixPanel`, `WarmMixerRow`, `SavedMixesList`. `HomeBottomBar` becomes the pinned "Overall volume"; the podcast row's fader becomes the pinned "Podcast volume". Focus keeps `MixDrawer`. |
 | `TimerSelectionSheet` | The Ends page's content. `SessionGuards.timerCommitTitle` loses its "Done" case. |
 | `SceneSelector` in the drawer | Settings ▸ Display, beside "Moving scenes". |
 | "Breathing exercise" in the drawer | Settings ▸ Sleep, beside "Start with a minute of breathing". |
 | `ContentView.miniPlayerShownOnHome` | Focus only (Sleep Home never shows the bar). |
 | `NowPlayingSheet`, `ContentView.showNowPlaying` (step 2) | The Listening page; the sheet's presentation moves to `ContentView`. Update `mayDim(onBedsideScreen:)`, `SessionGuards.veilTimeout` (`.closeNowPlaying`), `HomeView.nowPlayingPresented` and `presentingFromHome`. |
 | `NowPlayingSheet`'s `.sheet` for timer options (step 2) | Removed; `PlayerNightLine` jumps to the Ends page. |
+| `TonightShelf.plan` and `TonightShelfView`'s rows (step 2) | Reused for "Carry on" on the Listening page. "Recent from the show" needs a small pure rule of its own (newest five, unit-tested). |
 | `NightLine.timerText`, `VeilGlance`'s text | One pure rule for the three rows' words (new, in `Views/Home/`, unit-tested), read by the rows, the glance and the player. |
 
 ## Rules that must still hold
@@ -211,8 +266,9 @@ From `CLAUDE.md`; none of them change here.
   (`AudioEngine.noteSessionEdge`). The Ends page's commit sets the ring, as the timer sheet does.
 - Now playing is `AudioEngine.loadedEpisode`, never the queue head. Player views resolve through
   `NowPlayingState`.
-- The Listening page's Resume, "Back 5 min" and Next use the same calls the Podcasts tab's Tonight
-  shelf uses (`AudioEngine.resumeEpisode`), so a manual start cancels the ambient tail.
+- The Listening page's Resume, "Back 5 min", Next and recent-episode taps use the same calls the
+  Podcasts tab uses (`AudioEngine.resumeEpisode`, the queue's user-facing plays), so a manual start
+  cancels the ambient tail.
 - "After this episode" is offered and started only while the episode plays.
 - Home's confirms can't present over a sheet: close the sheet, then ask (`presentAfterMix`).
 - A sheet up makes the veil wait; an idle player sheet closes so the veil can drop. In step 2 that
@@ -227,19 +283,24 @@ From `CLAUDE.md`; none of them change here.
   Home and the tip card's band. These need rewriting for the rows. Focus's checks stay.
 - `NightVeilUITests` and the unit tests that pin the night line's words, the glance's words and
   `timerCommitTitle` change with the wording.
-- The new row-wording rule gets its own unit tests, including the spoken forms.
+- The new row-wording rule gets its own unit tests, including the spoken forms and the title's
+  cut.
 - On the iPhone (a new `TESTING.md` section): the rows at rest and playing; the sheet over Home
-  with the orb whole and tappable; each page at half and full height; the veil dropping over an
-  idle sheet; a timer set from the Ends page fading and stopping with the screen locked;
-  lock-screen and AirPods controls unchanged. Step 2 adds: the sheet opened from the mini-player
-  on Podcasts and Settings.
-- Update `CLAUDE.md` (Layout, UI conventions, the timer section) when each step lands.
+  with the orb whole and tappable; each page at half and full height; both pinned faders; the veil
+  dropping over an idle sheet; a timer set from the Ends page fading and stopping with the screen
+  locked; lock-screen and AirPods controls unchanged; the ring's new track and handle in a dark
+  room. Step 2 adds: the sheet opened from the mini-player on Podcasts and Settings, and each of
+  the four ways of choosing an episode.
+- Update `CLAUDE.md` (Layout, UI conventions, the timer section, `AppConfig`'s flags) when each
+  step lands.
 
 ## Not in this work
 
-- The glance's "Pause" and "+15m" (next step; needs a bedside pass).
-- Tinting large titles, switch knobs and idle tab icons into the palette.
-- Docking the mini-player to the tab bar on iOS 26, and one fixed name for the first tab.
+- The glance's "Pause" and "+15m" (next step; it has no brief yet and needs a bedside pass).
+- Tinting large titles, switch knobs and idle tab icons into the palette. Needs a check of what
+  iOS 26 allows first.
+- Docking the mini-player to the tab bar on iOS 26, and one fixed name for the first tab. Needs a
+  check of how the tab bar's bottom accessory behaves in an app that still supports iOS 17.
 - Focus's screens.
 - The wording drift found by the critique, beyond the time-left phrase above.
 
@@ -248,6 +309,3 @@ From `CLAUDE.md`; none of them change here.
 - The first-run card's wording, once the rows exist (the user's call).
 - Matching episodes' loudness automatically would remove the nightly rebalance. Revisit after a
   week with "Soften loud moments". This is an audio change and would need its own phone pass.
-- Build from the branch the phone runs (PR #54, `claude/build-stability-check-43869e`, Focus on
-  and the leveler in), or from main once that has merged. This brief was written against the older
-  main at a6743f0.
