@@ -211,8 +211,10 @@ code a rule protects. If the two disagree, this file wins.
   - News while paused is a note, not a taint; so is a dead or rebuilt player in the first 10 s after
     sound starts or resumes (`graceAfterResume`, `isPauseAftermath`).
   - A pause over 30 minutes ends the night where it paused, as soon as the asks look or news
-    arrives (`closeLapsedPause`). Only a session edge ends a pause, never live ticks: a night whose
-    interruption never sends `.ended` undercounts, never fakes.
+    arrives (`closeLapsedPause`). Only a session edge ends a pause, never live ticks. One more
+    thing ends it: the podcast playing again over the bed's switches
+    (`notePodcastPlayingOverBed`), so a person's Play carries the night on after an interruption
+    that never sent `.ended`. Without a Play, such a night undercounts, never fakes.
   - A pause takes the interruption's own time (stamped before the hop to main); a dead or rebuilt
     player stamped up to `newsLead` (2 s) before it is the pause's; `.ended` carries the night on
     only when the bed really restarted (`restartBedAfterInterruption`) or a podcast resumes.

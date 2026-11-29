@@ -314,7 +314,7 @@ final class AudioEngine: ObservableObject {
     
     @Published var noiseOn = false { didSet { syncGenEngine(); if !isMasterPauseTransition { lastActiveSnapshot.noise = noiseOn }; noteSessionEdge(wasPlaying: oldValue || binauralOn || isPodPlaying) } }
     @Published var binauralOn = false { didSet { syncGenEngine(); if !isMasterPauseTransition { lastActiveSnapshot.bin = binauralOn }; noteSessionEdge(wasPlaying: noiseOn || oldValue || isPodPlaying) } }
-    @Published var isPodPlaying = false { didSet { syncGenEngine(); if !isMasterPauseTransition { lastActiveSnapshot.pod = isPodPlaying }; noteSessionEdge(wasPlaying: noiseOn || binauralOn || oldValue) } }
+    @Published var isPodPlaying = false { didSet { syncGenEngine(); if !isMasterPauseTransition { lastActiveSnapshot.pod = isPodPlaying }; noteSessionEdge(wasPlaying: noiseOn || binauralOn || oldValue); notePodcastPlayingOverBed(wasPodPlaying: oldValue) } }
 
     /// The Home night ring's remembered length in minutes (0 = All night), read when a session
     /// starts. Injectable so tests don't depend on what the simulator's defaults hold.
@@ -332,6 +332,18 @@ final class AudioEngine: ObservableObject {
         }
         guard !wasPlaying, isAnythingPlaying else { return }
         beginSleepNight()
+    }
+
+    /// The podcast playing again over the bed's switches is no session edge (the session never
+    /// went idle), but it can end a pause the edges never see: an interruption that never sent
+    /// `.ended` paused the night, and play pressed on the lock screen or AirPods brings the sound
+    /// back (the bed too, through `syncGenEngine`). Without this the night sat paused under the
+    /// sound and lapsed where it paused: on 2026-11-28 a 3-hour night was recorded as 41 s. The
+    /// same standard as the podcast's own playing edge, which a podcast alone already uses. A
+    /// no-op while the night plays; outside Focus, which keeps no night.
+    private func notePodcastPlayingOverBed(wasPodPlaying: Bool) {
+        guard !wasPodPlaying, isPodPlaying, noiseOn || binauralOn, !focusMode else { return }
+        nightJournal.sessionStarted()
     }
 
     /// A Sleep night begins: from rest, or by switching from Focus with the sound still playing

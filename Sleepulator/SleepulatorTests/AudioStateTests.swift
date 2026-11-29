@@ -5459,6 +5459,39 @@ final class NightJournalWiringTests: XCTestCase {
         engine.nightJournal.drain()
     }
 
+    /// An interruption that never sends `.ended` (the phone, 2026-11-28): play pressed on the lock
+    /// screen or AirPods brings the podcast back over the bed's switches, and the night carries on
+    /// instead of sitting paused under the sound until it lapses where it paused.
+    func testAPodcastPlayedAgainAfterAnInterruptionWithNoEndContinuesTheNight() {
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("njw-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let engine = engineWithJournal(dir)
+        defer { engine.isPodPlaying = false; engine.noiseOn = false }
+        engine.noiseOn = true
+        engine.isPodPlaying = true
+        let id = engine.nightJournal.open?.id
+        engine.handleInterruption(note: interruption(.began))
+        engine.isPodPlaying = false                           // the interruption's pause lands
+        XCTAssertNotNil(engine.nightJournal.open?.pausedAt, "the podcast's pause resumed the night")
+        engine.isPodPlaying = true                            // no .ended: the person presses play
+        XCTAssertEqual(engine.nightJournal.open?.id, id, "the same night, within the resume window")
+        XCTAssertNil(engine.nightJournal.open?.pausedAt, "the podcast played again under a paused night")
+        engine.nightJournal.drain()
+    }
+
+    /// Focus keeps no night: the podcast playing over a Focus bed opens none.
+    func testAPodcastPlayingOverAFocusBedOpensNoNight() {
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("njw-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let engine = engineWithJournal(dir)
+        engine.focusMode = true
+        defer { engine.isPodPlaying = false; engine.noiseOn = false; engine.focusMode = false }
+        engine.noiseOn = true
+        engine.isPodPlaying = true
+        XCTAssertNil(engine.nightJournal.open)
+        engine.nightJournal.drain()
+    }
+
     /// An interruption that ends with nothing coming back (the bed turned off during the call)
     /// leaves the night paused, not playing over silence.
     func testAnInterruptionThatEndsWithNothingToResumeLeavesTheNightPaused() {

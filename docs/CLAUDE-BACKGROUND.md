@@ -143,6 +143,11 @@ Why the rules:
     morning lock-screen Play: that ends a night that hardly played.
   - The 10 s grace: the watchdog finds a dead player about 4 s in after an alarm.
   - Live ticks can come from a fading bed or a scrubbed paused podcast, so they never end a pause.
+  - `notePodcastPlayingOverBed`: on 2026-11-28 the phone had an interruption 40 s in that never
+    sent `.ended`. The person pressed play 74 s later and the podcast ran to the timer's end, but
+    the bed's switches had stayed on, so the play was no session edge. The night sat paused, lapsed
+    at 30 minutes, and a 3-hour night was recorded as 41 s. The bed itself came back through
+    `syncGenEngine`.
   - `onTerminalStop` fires before `stopAllFn` because the stop would otherwise read as a person's.
   - The `overdueAfter` case is the first tick after a Play over a pause that outlived the deadline.
   - A deadline from before the open night: the Play opened a new night, so the old one never played.
