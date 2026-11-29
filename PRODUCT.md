@@ -21,6 +21,9 @@ episode to episode), and how long the night runs. They use saved mixes most nigh
 the episode in four ways: carrying on from last night, the next or newest one, browsing a show's
 recent episodes, and from the queue. They rarely pause or skip the podcast on its own.
 
+When they reach for the phone in the night, they want more time or a different volume, not to stop
+the sound or to see the time.
+
 ## Product Purpose
 
 Fall asleep and stay asleep to generated noise and binaural beats, often with a podcast playing over

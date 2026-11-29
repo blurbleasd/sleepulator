@@ -38,8 +38,9 @@ First round:
 4. The Now Playing sheet folds in as the Listening page, built as a second step.
 5. Sleep only. Focus's screens stay as they are, apart from the Sleep/Focus switch moving to a
    corner of Home.
-6. The glance gets "Pause" and "+15m" in a separate, later step. This work does not change the
-   glance or the veil.
+6. The glance changes in a separate, later step. This work does not change the glance or the
+   veil. (The first pick was "Pause and +15m"; the user's later answers made it "+15 min" and
+   volume, with no Pause: `docs/designs/GLANCE-MORE-TIME-AND-VOLUME.md`.)
 
 Second round:
 
@@ -296,7 +297,8 @@ From `CLAUDE.md`; none of them change here.
 
 ## Not in this work
 
-- The glance's "Pause" and "+15m" (next step; it has no brief yet and needs a bedside pass).
+- The glance's "+15 min" and volume faders (the next step, with its own brief:
+  `docs/designs/GLANCE-MORE-TIME-AND-VOLUME.md`; needs a bedside pass).
 - Tinting large titles, switch knobs and idle tab icons into the palette. Needs a check of what
   iOS 26 allows first.
 - Docking the mini-player to the tab bar on iOS 26, and one fixed name for the first tab. Needs a
