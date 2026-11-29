@@ -1127,6 +1127,8 @@ tests and the Home UI tests cover the rules. Sleep mode, room dim, brightness as
    With VoiceOver on, ✅ it reads "Active sounds: Brown, Deep" as one stop, not a button.
 
 ### AB. Focus hidden: a Sleep-only app (added 2026-11-27, unit-tested only)
+Focus came back on 2026-11-29 (`AppConfig.focusModeEnabled` true). Keep these steps for a future
+hide: they apply only to a build with the flag off.
 `AppConfig.focusModeEnabled` is off. The UI tests turn Focus back on, so only the phone shows the
 switcher-less Home. A Debug build installed over the last one, not from Xcode's run button.
 1. **Home.** ✅ No Sleep/Focus switcher at the top; the orb sits a little higher, still centred

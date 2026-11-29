@@ -21,14 +21,13 @@ enum AppConfig {
     /// code stays; only the mixer's entry point is hidden.
     static let appleMusicEnabled = false
 
-    /// Whether Focus mode is offered at all. Off from 2026-11-27, on the user's phone too: Sleep
-    /// comes first, and a Sleep-only app is half as much to prove on a real phone before
-    /// publishing. All of Focus (the Pomodoro, its scenes, its Live Activity) stays built and
-    /// unit-tested. With this off, Home has no mode switcher, Settings no Focus section, and a
-    /// phone left in Focus opens in Sleep (`AudioEngine.leaveHiddenFocus`). UI tests turn it back
-    /// on (`AppInfo.isUITestRun`, Debug only): they cover Focus's layout and readout. To bring
-    /// Focus back, make this `true`.
-    static var focusModeEnabled: Bool { AppInfo.isUITestRun }
+    /// Whether Focus mode is offered at all. Hidden on 2026-11-27, back on 2026-11-29 as the
+    /// daytime mode, as it was (docs/designs/DAYTIME-MODE-FOCUS-BACK.md). The hide's code stays,
+    /// so a Sleep-only app is this one line away: with this false, Home has no mode switcher,
+    /// Settings no Focus section, and a phone left in Focus opens in Sleep
+    /// (`AudioEngine.leaveHiddenFocus`). For that hide, return `AppInfo.isUITestRun` here: the UI
+    /// tests then still cover Focus's layout and readout.
+    static var focusModeEnabled: Bool { true }
 }
 
 /// Network reachability as its own tiny observable, so views that only care about online/offline
