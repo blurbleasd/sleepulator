@@ -121,19 +121,18 @@ Why the rules:
   AVPlayer recovers. The tap-heartbeat watchdog catches "clock running, no audio".
 - **Nothing that isn't a number in the tap:** 2026-11-30 at about 07:30, a second pair of
   headphones connected mid-episode (07:32:26) and the first came back (07:34:05). The noise bed
-  played on; the podcast's clock ran in silence until a new episode at 07:57:50. Nothing was logged
-  in between, which is why each route change now logs the tap's counters again 10 s later. Earlier
-  that morning (07:16–07:19) the same steps, with the first pair dropping out, ended the same way:
-  four resumes at level 0.98 while the tap's `fed` and `signal` counters climbed at the normal
-  ~10.8 buffers a second (real programme going in), and only a new episode brought sound back. The
-  Sleep EQ's
-  one-pole filters had no guard: one NaN or infinite sample stayed in them for good, and the
-  limiter's `max(-1, min(1, x))` turns a NaN into +1, a flat signal nobody hears. A new episode is
-  a new tap with clean filters, which is why switching fixed it. The likely way in is the route
-  change: the tap ran all `numberFrames` frames even when the source provided fewer, so memory the
-  source hadn't filled went through the filters. Not proven on the phone: the counters then
-  couldn't say. The same signature (level 1.0, audio flowing, Bluetooth, silent) was the
-  unexplained 07:12 resume of 2026-11-13.
+  played on; the podcast's clock ran in silence until a new episode at 07:57:50. Nothing was
+  logged in between, which is why each route change now logs the tap's counters again 10 s later.
+  Earlier that morning (07:16–07:19, silent too, the person confirmed) the same steps, with the
+  first pair dropping out, ended the same way: four resumes at level 0.98 while the tap's `fed`
+  and `signal` counters climbed at the normal ~10.8 buffers a second (real programme going in),
+  and only a new episode brought sound back. The Sleep EQ's one-pole filters had no guard: one NaN
+  or infinite sample stayed in them for good, and the limiter's `max(-1, min(1, x))` turns a NaN
+  into +1, a flat signal nobody hears. A new episode is a new tap with clean filters, which is why
+  switching fixed it. The likely way in is the route change: the tap ran all `numberFrames` frames
+  even when the source provided fewer, so memory the source hadn't filled went through the
+  filters. Not proven on the phone: the counters then couldn't say. The same signature (level 1.0,
+  audio flowing, Bluetooth, silent) was the unexplained 07:12 resume of 2026-11-13.
 - **Now playing:** `loadedEpisode` outlives the queue moving on (the sleep-aware hold, a removal).
 - **A pause during a load:** before `playWhenLoaded`, a lock-screen pause, a call or the timer's
   terminal stop during an auto-advance was undone, and the playing edge could arm a fresh night
