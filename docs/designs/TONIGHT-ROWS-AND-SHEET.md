@@ -299,8 +299,9 @@ From `CLAUDE.md`; none of them change here.
 
 - The glance's "+15 min" and volume faders (the next step, with its own brief:
   `docs/designs/GLANCE-MORE-TIME-AND-VOLUME.md`; needs a bedside pass).
-- Tinting large titles and switch knobs into the palette. Idle tab icons can't be tinted (see
-  "Checked for the later steps" below).
+- Tinting large titles and switch knobs into the palette, which has its own brief:
+  `docs/designs/BRIGHTNESS-PASS.md`. Idle tab icons can't be tinted (see "Checked for the later
+  steps" below).
 - Docking the mini-player to the tab bar, and one fixed name for the first tab. Possible on
   iOS 26.1 and later only (see below).
 - Focus's screens.
