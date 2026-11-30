@@ -46,6 +46,12 @@ nonisolated struct NightLeveler {
         releaseCoef = 1 - expf(-1 / (Self.releaseSeconds * sr))
     }
 
+    /// Back to untouched (gain 1, nothing in the detector), keeping the tuning.
+    mutating func reset() {
+        gain = 1
+        meanSquare = 0
+    }
+
     /// Advances one frame and returns the gain to apply to it. For mono, pass the sample twice.
     @inline(__always)
     mutating func next(left: Float, right: Float) -> Float {

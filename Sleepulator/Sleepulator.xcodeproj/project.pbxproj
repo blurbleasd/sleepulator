@@ -18,6 +18,7 @@
 		AA0100000000000000000002 /* BackupRoundTripTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0200000000000000000002 /* BackupRoundTripTests.swift */; };
 		AA0100000000000000000003 /* GenerativeAudioEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0200000000000000000003 /* GenerativeAudioEngineTests.swift */; };
 		AA0100000000000000000004 /* NightLevelerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0200000000000000000004 /* NightLevelerTests.swift */; };
+		AA0100000000000000000005 /* LimiterTapTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0200000000000000000005 /* LimiterTapTests.swift */; };
 		BB02BB02BB02BB02BB02BB02 /* AudioStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA01AA01AA01AA01AA01AA01 /* AudioStateTests.swift */; };
 		BF4075B42E1B49487FA0DF0C /* HomeLayoutUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04989B6E7BC2DC8CBA44D2C0 /* HomeLayoutUITests.swift */; };
 		DD04DD04DD04DD04DD04DD04 /* PersistenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC03CC03CC03CC03CC03CC03 /* PersistenceTests.swift */; };
@@ -80,6 +81,7 @@
 		BB0200000000000000000002 /* BackupRoundTripTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SleepulatorTests/BackupRoundTripTests.swift; sourceTree = "<group>"; };
 		BB0200000000000000000003 /* GenerativeAudioEngineTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SleepulatorTests/GenerativeAudioEngineTests.swift; sourceTree = "<group>"; };
 		BB0200000000000000000004 /* NightLevelerTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SleepulatorTests/NightLevelerTests.swift; sourceTree = "<group>"; };
+		BB0200000000000000000005 /* LimiterTapTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SleepulatorTests/LimiterTapTests.swift; sourceTree = "<group>"; };
 		C5D5D733507738D0157791A3 /* AudioMathTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SleepulatorTests/AudioMathTests.swift; sourceTree = "<group>"; };
 		CC03CC03CC03CC03CC03CC03 /* PersistenceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SleepulatorTests/PersistenceTests.swift; sourceTree = "<group>"; };
 		D8773BE1F18CA068917F5C00 /* NightVeilUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NightVeilUITests.swift; sourceTree = "<group>"; };
@@ -174,6 +176,7 @@
 				BB0200000000000000000001 /* FocusDriversTests.swift */,
 				BB0200000000000000000003 /* GenerativeAudioEngineTests.swift */,
 				BB0200000000000000000004 /* NightLevelerTests.swift */,
+				BB0200000000000000000005 /* LimiterTapTests.swift */,
 				AA01AA01AA01AA01AA01AA01 /* AudioStateTests.swift */,
 				CC03CC03CC03CC03CC03CC03 /* PersistenceTests.swift */,
 				35E281F4329937D2FE4CBC15 /* TipStoreTests.swift */,
@@ -402,6 +405,7 @@
 				AA0100000000000000000001 /* FocusDriversTests.swift in Sources */,
 				AA0100000000000000000003 /* GenerativeAudioEngineTests.swift in Sources */,
 				AA0100000000000000000004 /* NightLevelerTests.swift in Sources */,
+				AA0100000000000000000005 /* LimiterTapTests.swift in Sources */,
 				BB02BB02BB02BB02BB02BB02 /* AudioStateTests.swift in Sources */,
 				DD04DD04DD04DD04DD04DD04 /* PersistenceTests.swift in Sources */,
 				F0A33C1222E84147F6ABF246 /* TipStoreTests.swift in Sources */,

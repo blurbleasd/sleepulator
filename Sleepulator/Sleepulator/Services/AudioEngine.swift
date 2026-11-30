@@ -1660,7 +1660,15 @@ final class AudioEngine: ObservableObject {
         guard let reasonValue = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
               let reason = AVAudioSession.RouteChangeReason(rawValue: reasonValue) else { return }
 
-        Log.timer.notice("route change: reason=\(reasonValue, privacy: .public) (headphones-gone=\(reason == .oldDeviceUnavailable, privacy: .public))")
+        // Where the sound went and the podcast tap's counters at that moment: a podcast silent
+        // after headphones came and went reads off these (`PodcastPlayer.tapTrail`). Port types
+        // only: a port's name is the person's device name.
+        let session = AVAudioSession.sharedInstance()
+        let ports: (AVAudioSessionRouteDescription?) -> String = { route in
+            route?.outputs.map(\.portType.rawValue).joined(separator: ",") ?? "?"
+        }
+        let from = ports(note.userInfo?[AVAudioSessionRouteChangePreviousRouteKey] as? AVAudioSessionRouteDescription)
+        Log.timer.notice("route change: reason=\(reasonValue, privacy: .public) (headphones-gone=\(reason == .oldDeviceUnavailable, privacy: .public)) from=\(from, privacy: .public) to=\(ports(session.currentRoute), privacy: .public) sr=\(Int(session.sampleRate), privacy: .public) podcast=\(self.isPodPlaying ? "playing" : "paused", privacy: .public) \(self.podPlayer.tapTrail, privacy: .public)")
         nightJournal.note(reason == .oldDeviceUnavailable ? "headphones out" : "route change \(reasonValue)")
 
         // Headphones unplugged: follow the HIG for spoken media — pause the podcast so a

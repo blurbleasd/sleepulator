@@ -6,7 +6,7 @@ import UIKit
 import MediaToolbox
 import os
 
-struct LimiterState {
+nonisolated struct LimiterState {
     var gain: Float
     var ceiling: Float
     var attackCoef: Float
@@ -42,6 +42,40 @@ struct LimiterState {
     var leveler: NightLeveler
 }
 
+extension LimiterState {
+    /// A new tap's state: limiter on, Sleep EQ off, silent and easing toward full volume, set up
+    /// for 48 kHz until `prepare` learns the stream's real rate. The tap's `init` fills in the
+    /// player's settings.
+    nonisolated static func fresh() -> LimiterState {
+        var state = LimiterState(gain: 1, ceiling: 0.71, attackCoef: 0.01, releaseCoef: 0.0005,
+                                 enabled: 1, volume: 0, volTarget: 1, volCoef: 0,
+                                 eqEnabled: 0, eqIntensity: 1, sampleRate: 48000, aHigh: 0, aLow: 0,
+                                 lpHighL: 0, lpHighR: 0, lpLowL: 0, lpLowR: 0,
+                                 heartbeat: nil, player: nil, leveler: NightLeveler(sampleRate: 48000))
+        state.prepare(sampleRate: 48000)
+        return state
+    }
+
+    /// The tap's `prepare` (off the render thread): the coefficients for the stream's real sample
+    /// rate, and the filters and limiter started clean. A re-prepare mid-episode is a format
+    /// change, after which the old filter memory belongs to a different stream.
+    nonisolated mutating func prepare(sampleRate sr: Float) {
+        guard sr > 0 else { return }
+        let twoPi: Float = 2 * .pi
+        sampleRate = sr
+        // Sleep EQ one-pole corners: ~4 kHz treble shelf, ~160 Hz bass shelf.
+        aHigh = 1 - exp(-twoPi * 4000 / sr)
+        aLow  = 1 - exp(-twoPi * 160 / sr)
+        // Volume ease: one-pole, ~0.12 s time constant → ~0.36 s to full. This IS the
+        // play/resume fade-in, run on the render thread so no main-queue stall can leave
+        // it stranded below target (see `beginFadeIn`).
+        volCoef = 1 - exp(-1 / (0.12 * sr))
+        leveler = NightLeveler(sampleRate: sr)
+        lpHighL = 0; lpHighR = 0; lpLowL = 0; lpLowR = 0
+        gain = 1
+    }
+}
+
 /// Proof-of-life counters the limiter tap bumps on the render thread (plain stores — no lock,
 /// no allocation) and the main thread samples at 1 Hz.
 struct TapHeartbeat {
@@ -49,6 +83,161 @@ struct TapHeartbeat {
     var pulls: UInt64 = 0
     /// Of those, buffers whose source had real signal (not digital silence).
     var signal: UInt64 = 0
+    /// Buffers that left the tap with real signal. Beside `signal` it tells a silence the tap
+    /// made (signal in, none out) from one downstream of it (signal out, nothing heard).
+    var outSignal: UInt64 = 0
+    /// Source samples that weren't audio (NaN, infinite, absurdly large), played as silence.
+    var repaired: UInt64 = 0
+    /// Buffers after which a filter, gain or level had gone non-finite and was put back.
+    var healed: UInt64 = 0
+    /// Buffers in which the source provided fewer frames than were asked for.
+    var shortBuffers: UInt64 = 0
+    /// Calls to the tap's `prepare`: one per item, more if the stream's format changed under it.
+    var prepares: UInt64 = 0
+}
+
+/// What one buffer through the tap looked like, for the heartbeat.
+nonisolated struct TapBufferReport: Equatable {
+    var sourcePeak: Float = 0
+    var outputPeak: Float = 0
+    /// Source samples played as silence because they weren't audio.
+    var repaired = 0
+    /// A filter, gain or level had gone non-finite and was put back after this buffer.
+    var healed = false
+}
+
+/// The limiter tap's sound path (volume and the sleep fade, Sleep EQ, the leveler, the ceiling),
+/// apart from the C callback so a test can drive it. Render-thread code: plain arithmetic on the
+/// buffers and the state, no lock, no allocation, no log.
+///
+/// The filters here are recursive: each sample's output feeds the next. A single NaN or infinite
+/// sample used to stay in the Sleep EQ's filter memory for good, and the ceiling's clamp turned
+/// the NaN that followed into a constant +1, a flat signal nobody hears. The podcast went silent
+/// with its clock running and the source still full of programme, so the watchdog saw nothing
+/// wrong, until a new episode brought a new tap (2026-11-30, after a Bluetooth route change). So
+/// a sample that isn't audio is played as silence, and any state that still goes bad is put back.
+nonisolated enum LimiterDSP {
+    /// Above this (+24 dBFS) a source "sample" is garbage memory or a decoder fault, not audio.
+    static let maxSourceMagnitude: Float = 16
+
+    /// How many frames of a buffer the tap may touch: the frames the source really provided,
+    /// never more than were asked for or than the buffer holds. Past them is memory the source
+    /// didn't fill this time, and running it through the filters is how garbage gets in.
+    static func framesToProcess(requested: Int, provided: Int, capacity: Int) -> Int {
+        max(0, min(requested, provided, capacity))
+    }
+
+    /// The limiter's clamp, with a NaN as silence: `max(-1, min(1, .nan))` is +1.
+    @inline(__always)
+    static func clampUnit(_ x: Float) -> Float {
+        x.isNaN ? 0 : max(-1, min(1, x))
+    }
+
+    /// Runs `frames` frames through the tap in place. `right` is nil for mono; `stride` is 2 for
+    /// interleaved stereo (with `right` one sample after `left`), else 1.
+    static func process(_ state: UnsafeMutablePointer<LimiterState>,
+                        left ch0: UnsafeMutablePointer<Float>,
+                        right ch1: UnsafeMutablePointer<Float>?,
+                        frames: Int, stride: Int) -> TapBufferReport {
+        var report = TapBufferReport()
+        // Volume is applied here (not via AVPlayer.volume, which a PostEffects tap
+        // bypasses). Limiting is applied only when enabled, but volume always.
+        let limiterOn = state.pointee.enabled != 0.0
+        let eqOn = state.pointee.eqEnabled != 0.0
+        let aHigh = state.pointee.aHigh
+        let aLow = state.pointee.aLow
+        // Eased per sample below (hoisted into locals, written back after the loop) —
+        // this IS the fade-in, and it doubles as declick for slider / mute changes.
+        var vol = state.pointee.volume
+        let volTarget = state.pointee.volTarget.isFinite ? state.pointee.volTarget : 0
+        let volCoef = state.pointee.volCoef
+        // Shelf "keep" fractions scale with the intensity slider: at 1.0 they equal
+        // the original fixed shelves (0.5 treble / 0.6 bass); 0 = bypass, 2 = aggressive.
+        let eqIntensity = state.pointee.eqIntensity
+        let trebleKeep = max(0.0 as Float, 1.0 - 0.5 * eqIntensity)
+        let bassKeep   = max(0.0 as Float, 1.0 - 0.4 * eqIntensity)
+        let maxIn = maxSourceMagnitude
+
+        for f in 0..<max(0, frames) {
+            vol += (volTarget - vol) * volCoef
+            var valL = ch0[f * stride]
+            // `!(abs(x) <= max)` is true for NaN as well as for ±inf and garbage.
+            if !(abs(valL) <= maxIn) { valL = 0; report.repaired += 1 }
+            var valR = valL
+            if let ch1 {
+                valR = ch1[f * stride]
+                if !(abs(valR) <= maxIn) { valR = 0; report.repaired += 1 }
+            }
+            report.sourcePeak = max(report.sourcePeak, abs(valL), abs(valR))
+
+            if eqOn {
+                // Treble roll-off: one-pole LP, keep 50% of the high part (-6 dB shelf).
+                state.pointee.lpHighL += (valL - state.pointee.lpHighL) * aHigh
+                valL = state.pointee.lpHighL + (valL - state.pointee.lpHighL) * trebleKeep
+                // Bass trim: reduce sub-low content to 60% (-4.4 dB shelf below ~160 Hz).
+                state.pointee.lpLowL += (valL - state.pointee.lpLowL) * aLow
+                valL = (valL - state.pointee.lpLowL) + state.pointee.lpLowL * bassKeep
+                if abs(state.pointee.lpHighL) < 1e-15 { state.pointee.lpHighL = 0 }
+                if abs(state.pointee.lpLowL) < 1e-15 { state.pointee.lpLowL = 0 }
+
+                if ch1 != nil {
+                    state.pointee.lpHighR += (valR - state.pointee.lpHighR) * aHigh
+                    valR = state.pointee.lpHighR + (valR - state.pointee.lpHighR) * trebleKeep
+                    state.pointee.lpLowR += (valR - state.pointee.lpLowR) * aLow
+                    valR = (valR - state.pointee.lpLowR) + state.pointee.lpLowR * bassKeep
+                    if abs(state.pointee.lpHighR) < 1e-15 { state.pointee.lpHighR = 0 }
+                    if abs(state.pointee.lpLowR) < 1e-15 { state.pointee.lpLowR = 0 }
+                }
+            }
+
+            if limiterOn {
+                // Ride the level first (a loud ad is dense, not peaky), then the ceiling.
+                let soften = state.pointee.leveler.next(left: valL, right: valR)
+                valL *= soften
+                valR *= soften
+
+                var peak = max(abs(valL), abs(valR))
+                if peak < 1e-7 { peak = 0 }
+
+                let targetGain: Float = (peak * state.pointee.gain > state.pointee.ceiling && peak > 0) ? (state.pointee.ceiling / peak) : 1.0
+                let coef = (targetGain < state.pointee.gain) ? state.pointee.attackCoef : state.pointee.releaseCoef
+                state.pointee.gain += (targetGain - state.pointee.gain) * coef
+
+                valL = clampUnit(valL * state.pointee.gain)
+                valR = clampUnit(valR * state.pointee.gain)
+            }
+
+            valL *= vol
+            valR *= vol
+            // Belt and braces: whatever happened above, nothing that isn't a number leaves.
+            if !valL.isFinite { valL = 0 }
+            if !valR.isFinite { valR = 0 }
+            report.outputPeak = max(report.outputPeak, abs(valL), abs(valR))
+
+            ch0[f * stride] = valL
+            if let ch1 { ch1[f * stride] = valR }
+        }
+        // Snap once settled so the exponential tail can't idle in denormals.
+        state.pointee.volume = abs(volTarget - vol) < 1e-6 ? volTarget : vol
+        report.healed = heal(state)
+        return report
+    }
+
+    /// Puts back any filter memory, gain or level that isn't a finite number, so a bad moment
+    /// costs one buffer, never the rest of the episode. Returns whether anything was put back.
+    @discardableResult
+    static func heal(_ s: UnsafeMutablePointer<LimiterState>) -> Bool {
+        var healed = false
+        if !s.pointee.lpHighL.isFinite { s.pointee.lpHighL = 0; healed = true }
+        if !s.pointee.lpHighR.isFinite { s.pointee.lpHighR = 0; healed = true }
+        if !s.pointee.lpLowL.isFinite { s.pointee.lpLowL = 0; healed = true }
+        if !s.pointee.lpLowR.isFinite { s.pointee.lpLowR = 0; healed = true }
+        if !(s.pointee.gain.isFinite && s.pointee.gain > 0) { s.pointee.gain = 1; healed = true }
+        if !s.pointee.leveler.gain.isFinite { s.pointee.leveler.reset(); healed = true }
+        // Silent, easing back up to the target: a fade-in, not a jump.
+        if !s.pointee.volume.isFinite { s.pointee.volume = 0; healed = true }
+        return healed
+    }
 }
 
 /// Detects "the podcast plays but it's muted": the AVPlayer's clock keeps advancing (progress
@@ -222,6 +411,18 @@ final class PodcastPlayer: NSObject {
     }()
     /// Snapshot of the tap counters — what the watchdog and the resume log line read.
     var renderHeartbeat: TapHeartbeat { heartbeatOverride?() ?? tapHeartbeat.pointee }
+    /// The tap's counters in one stretch of a log line (the resume and route-change lines). Read
+    /// a silence by them: `signal` climbing with `out` stuck is the tap muting real programme;
+    /// both climbing is audio leaving the tap and getting lost after it (the route); `bad` or
+    /// `healed` up is a sample that wasn't audio, played as silence.
+    var tapTrail: String {
+        let hb = renderHeartbeat
+        return "fed=\(hb.pulls) signal=\(hb.signal) out=\(hb.outSignal) bad=\(hb.repaired) healed=\(hb.healed) short=\(hb.shortBuffers) prepares=\(hb.prepares)"
+    }
+    /// What the last "bad samples" line reported, and when (at most one a minute: a stream that
+    /// went on handing over garbage would otherwise write a line a second all night).
+    private var reportedTapRepairs: (repaired: UInt64, healed: UInt64) = (0, 0)
+    private var lastTapRepairReport = Date.distantPast
     /// Injectable for tests: a frozen reader stands in for a dead pipeline, which the simulator
     /// can't produce on demand.
     var heartbeatOverride: (() -> TapHeartbeat)?
@@ -623,10 +824,10 @@ final class PodcastPlayer: NSObject {
         onResume?()                      // a resume is a "keep listening" signal — let the owner
                                          // lift a sleep-timer tail whose fade would mute this play
         // One line per resume for the exported trail: if a podcast is ever silent again, this says
-        // whether the level, the route, or the pipeline (fed/signal counters) was the problem.
-        let hb = renderHeartbeat
+        // whether the level, the route, or the pipeline (the tap's counters, `tapTrail`) was the
+        // problem.
         let route = AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portType.rawValue).joined(separator: ",")
-        Log.audio.notice("podcast resume: level=\(self.currentVolume * self.fadeMult, privacy: .public) needsRebuild=\(self.needsRebuild, privacy: .public) fed=\(hb.pulls, privacy: .public) signal=\(hb.signal, privacy: .public) route=\(route, privacy: .public)")
+        Log.audio.notice("podcast resume: level=\(self.currentVolume * self.fadeMult, privacy: .public) needsRebuild=\(self.needsRebuild, privacy: .public) \(self.tapTrail, privacy: .public) route=\(route, privacy: .public)")
 
         // This AVPlayer's audio pipeline died (alarm / interruption / media reset). Playing it
         // again would run the clock in silence — the "muted until force-quit" bug — so rebuild a
@@ -918,6 +1119,7 @@ final class PodcastPlayer: NSObject {
     /// every few seconds); flag it so the user's own pause/play rebuilds, and stand down.
     private func checkRenderHeartbeat(clock: Double) {
         guard let player else { return }
+        reportTapRepairs()
         let eligible = !isLoadingItem && !needsRebuild
             && player.timeControlStatus == .playing
             && currentItem?.audioMix != nil        // no tap on this stream → no heartbeat to expect
@@ -945,6 +1147,19 @@ final class PodcastPlayer: NSObject {
                 onPlaybackNote?("No podcast audio? Pause and play to restart it")
             }
         }
+    }
+
+    /// The tap can't log (render thread), so the 1 Hz observer says when it played a sample that
+    /// wasn't audio as silence, or put back a filter that had gone bad (`LimiterDSP`). Before
+    /// 2026-11-30 either one muted the episode until a new one loaded.
+    private func reportTapRepairs() {
+        let hb = renderHeartbeat
+        guard hb.repaired != reportedTapRepairs.repaired || hb.healed != reportedTapRepairs.healed,
+              Date().timeIntervalSince(lastTapRepairReport) >= 60 else { return }
+        lastTapRepairReport = Date()
+        reportedTapRepairs = (hb.repaired, hb.healed)
+        let route = AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portType.rawValue).joined(separator: ",")
+        Log.audio.error("podcast tap: bad samples played as silence — \(self.tapTrail, privacy: .public) route=\(route, privacy: .public)")
     }
 
     private static func isAirPlayRoute() -> Bool {
@@ -1105,7 +1320,7 @@ final class PodcastPlayer: NSObject {
             clientInfo: UnsafeMutableRawPointer(Unmanaged.passUnretained(self).toOpaque()),
             init: { tap, clientInfo, tapStorageOut in
                 let state = UnsafeMutablePointer<LimiterState>.allocate(capacity: 1)
-                state.initialize(to: LimiterState(gain: 1.0, ceiling: 0.71, attackCoef: 0.01, releaseCoef: 0.0005, enabled: 1.0, volume: 0.0, volTarget: 1.0, volCoef: 0.000174, eqEnabled: 0.0, eqIntensity: 1.0, sampleRate: 48000, aHigh: 0.4076, aLow: 0.0207, lpHighL: 0, lpHighR: 0, lpLowL: 0, lpLowR: 0, heartbeat: nil, player: nil, leveler: NightLeveler(sampleRate: 48000)))
+                state.initialize(to: LimiterState.fresh())
                 tapStorageOut.pointee = UnsafeMutableRawPointer(state)
 
                 if let clientInfo = clientInfo {
@@ -1147,127 +1362,62 @@ final class PodcastPlayer: NSObject {
                 state.deallocate()
             },
             prepare: { tap, maxFrames, format in
-                // Off the audio thread: derive the Sleep EQ one-pole corner coefficients
-                // from the real stream sample rate (~4 kHz treble shelf, ~160 Hz bass shelf).
+                // Off the audio thread: the coefficients for the stream's real sample rate, and
+                // clean filter memory (`LimiterState.prepare`).
                 let sr = Float(format.pointee.mSampleRate)
                 guard sr > 0 else { return }
                 let storage = MTAudioProcessingTapGetStorage(tap)
                 let state = storage.assumingMemoryBound(to: LimiterState.self)
-                let twoPi: Float = 2 * .pi
-                state.pointee.sampleRate = sr
-                state.pointee.aHigh = 1 - exp(-twoPi * 4000 / sr)
-                state.pointee.aLow  = 1 - exp(-twoPi * 160 / sr)
-                // Volume ease: one-pole, ~0.12 s time constant → ~0.36 s to full. This IS the
-                // play/resume fade-in, run on the render thread so no main-queue stall can leave
-                // it stranded below target (see `beginFadeIn`).
-                state.pointee.volCoef = 1 - exp(-1 / (0.12 * sr))
-                state.pointee.leveler = NightLeveler(sampleRate: sr)
+                state.pointee.prepare(sampleRate: sr)
+                if let heartbeat = state.pointee.heartbeat { heartbeat.pointee.prepares &+= 1 }
             },
             unprepare: { tap in },
             process: { tap, numberFrames, flags, bufferListInOut, numberFramesOut, flagsOut in
                 let status = MTAudioProcessingTapGetSourceAudio(tap, numberFrames, bufferListInOut, flagsOut, nil, numberFramesOut)
                 if status != noErr { return }
-                
+
                 let tapStorage = MTAudioProcessingTapGetStorage(tap)
                 let state = tapStorage.assumingMemoryBound(to: LimiterState.self)
                 // Proof of life for the dead-pipeline watchdog: the player fed this tap. Plain
-                // stores — no lock, no allocation (render-thread rules). `signal` is bumped after
-                // the loop, once we know the source wasn't digital silence.
+                // stores — no lock, no allocation (render-thread rules). The rest is bumped after
+                // the buffer, from what it held.
                 let heartbeat = state.pointee.heartbeat
                 if let heartbeat { heartbeat.pointee.pulls &+= 1 }
-                var sourcePeak: Float = 0
-
-                // Volume is applied here (not via AVPlayer.volume, which a PostEffects tap
-                // bypasses). Limiting is applied only when enabled, but volume always.
-                let limiterOn = state.pointee.enabled != 0.0
-                let eqOn = state.pointee.eqEnabled != 0.0
-                let aHigh = state.pointee.aHigh
-                let aLow = state.pointee.aLow
-                // Eased per sample below (hoisted into locals, written back after the loop) —
-                // this IS the fade-in, and it doubles as declick for slider / mute changes.
-                var vol = state.pointee.volume
-                let volTarget = state.pointee.volTarget
-                let volCoef = state.pointee.volCoef
-                // Shelf "keep" fractions scale with the intensity slider: at 1.0 they equal
-                // the original fixed shelves (0.5 treble / 0.6 bass); 0 = bypass, 2 = aggressive.
-                let eqIntensity = state.pointee.eqIntensity
-                let trebleKeep = max(0.0 as Float, 1.0 - 0.5 * eqIntensity)
-                let bassKeep   = max(0.0 as Float, 1.0 - 0.4 * eqIntensity)
 
                 let abl = UnsafeMutableAudioBufferListPointer(bufferListInOut)
-                guard abl.count > 0 else { return }
-                
+                guard abl.count > 0,
+                      let ch0 = abl[0].mData?.assumingMemoryBound(to: Float.self) else { return }
                 let isInterleaved = (abl.count == 1 && abl[0].mNumberChannels == 2)
-                let isStereo = isInterleaved || abl.count > 1
-                
-                guard let ch0 = abl[0].mData?.assumingMemoryBound(to: Float.self) else { return }
+                let floatSize = MemoryLayout<Float>.size
+                // What the buffers hold, when they say (a zero size says nothing: go by the frames).
+                let bytes0 = Int(abl[0].mDataByteSize)
+                var capacity = bytes0 > 0 ? bytes0 / (floatSize * (isInterleaved ? 2 : 1)) : Int(numberFrames)
                 let ch1: UnsafeMutablePointer<Float>?
-                
                 if isInterleaved {
                     ch1 = ch0 + 1
-                } else if isStereo {
-                    ch1 = abl[1].mData?.assumingMemoryBound(to: Float.self)
+                } else if abl.count > 1, let right = abl[1].mData?.assumingMemoryBound(to: Float.self) {
+                    ch1 = right
+                    let bytes1 = Int(abl[1].mDataByteSize)
+                    if bytes1 > 0 { capacity = min(capacity, bytes1 / floatSize) }
                 } else {
                     ch1 = nil
                 }
-                
-                let frames = Int(numberFrames)
-                let stride0 = isInterleaved ? 2 : 1
-                let stride1 = isInterleaved ? 2 : 1
-                
-                for f in 0..<frames {
-                    vol += (volTarget - vol) * volCoef
-                    var valL = ch0[f * stride0]
-                    var valR = isStereo ? ch1![f * stride1] : valL
-                    sourcePeak = max(sourcePeak, abs(valL), abs(valR))
 
-                    if eqOn {
-                        // Treble roll-off: one-pole LP, keep 50% of the high part (-6 dB shelf).
-                        state.pointee.lpHighL += (valL - state.pointee.lpHighL) * aHigh
-                        valL = state.pointee.lpHighL + (valL - state.pointee.lpHighL) * trebleKeep
-                        // Bass trim: reduce sub-low content to 60% (-4.4 dB shelf below ~160 Hz).
-                        state.pointee.lpLowL += (valL - state.pointee.lpLowL) * aLow
-                        valL = (valL - state.pointee.lpLowL) + state.pointee.lpLowL * bassKeep
-                        if abs(state.pointee.lpHighL) < 1e-15 { state.pointee.lpHighL = 0 }
-                        if abs(state.pointee.lpLowL) < 1e-15 { state.pointee.lpLowL = 0 }
-
-                        if isStereo {
-                            state.pointee.lpHighR += (valR - state.pointee.lpHighR) * aHigh
-                            valR = state.pointee.lpHighR + (valR - state.pointee.lpHighR) * trebleKeep
-                            state.pointee.lpLowR += (valR - state.pointee.lpLowR) * aLow
-                            valR = (valR - state.pointee.lpLowR) + state.pointee.lpLowR * bassKeep
-                            if abs(state.pointee.lpHighR) < 1e-15 { state.pointee.lpHighR = 0 }
-                            if abs(state.pointee.lpLowR) < 1e-15 { state.pointee.lpLowR = 0 }
-                        }
-                    }
-
-                    if limiterOn {
-                        // Ride the level first (a loud ad is dense, not peaky), then the ceiling.
-                        let soften = state.pointee.leveler.next(left: valL, right: valR)
-                        valL *= soften
-                        valR *= soften
-
-                        var peak = max(abs(valL), abs(valR))
-                        if peak < 1e-7 { peak = 0 }
-
-                        let targetGain: Float = (peak * state.pointee.gain > state.pointee.ceiling && peak > 0) ? (state.pointee.ceiling / peak) : 1.0
-                        let coef = (targetGain < state.pointee.gain) ? state.pointee.attackCoef : state.pointee.releaseCoef
-                        state.pointee.gain += (targetGain - state.pointee.gain) * coef
-
-                        valL = max(-1, min(1, valL * state.pointee.gain))
-                        valR = max(-1, min(1, valR * state.pointee.gain))
-                    }
-
-                    valL *= vol
-                    valR *= vol
-
-                    ch0[f * stride0] = valL
-                    if isStereo { ch1![f * stride1] = valR }
+                // Only the frames the source really provided (`LimiterDSP.framesToProcess`).
+                let requested = Int(numberFrames)
+                let frames = LimiterDSP.framesToProcess(requested: requested,
+                                                        provided: Int(numberFramesOut.pointee),
+                                                        capacity: capacity)
+                let report = LimiterDSP.process(state, left: ch0, right: ch1, frames: frames,
+                                                stride: isInterleaved ? 2 : 1)
+                if let heartbeat {
+                    // ~-100 dBFS: anything above is real programme, not a dead pipeline's zeros.
+                    if report.sourcePeak > 1e-5 { heartbeat.pointee.signal &+= 1 }
+                    if report.outputPeak > 1e-5 { heartbeat.pointee.outSignal &+= 1 }
+                    if report.repaired > 0 { heartbeat.pointee.repaired &+= UInt64(report.repaired) }
+                    if report.healed { heartbeat.pointee.healed &+= 1 }
+                    if frames < requested { heartbeat.pointee.shortBuffers &+= 1 }
                 }
-                // Snap once settled so the exponential tail can't idle in denormals.
-                state.pointee.volume = abs(volTarget - vol) < 1e-6 ? volTarget : vol
-                // ~-100 dBFS: anything above is real programme, not a dead pipeline's zeros.
-                if sourcePeak > 1e-5, let heartbeat { heartbeat.pointee.signal &+= 1 }
             }
         )
         
