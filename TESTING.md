@@ -155,10 +155,12 @@ Install via Xcode onto the device (not the simulator). Then:
    c. After (a), plug or unplug headphones. ✅ The bed keeps playing: the configuration-change
       observer follows the new engine.
    Export logs: look for `rebuilding the generative engine`.
-8. **Second headphones mid-episode** (2026-11-30, unverified on device). Reported: another pair
-   of Bluetooth headphones connected by accident; back on the first pair, the podcast's clock ran
-   with no sound until a different episode was picked. The log showed the tap fed real programme
-   at level 0.98 the whole time. The tap's Sleep EQ filters kept one bad sample (NaN/infinite) for
+8. **Second headphones mid-episode** (2026-11-30, unverified on device). Reported: at about 07:30
+   another pair of Bluetooth headphones connected by accident; back on the first pair, the
+   podcast's clock ran with no sound (the noise bed played on) until a different episode was
+   picked, 23 minutes later. The podcast didn't pause: the sound moved to the second pair and back.
+   The same steps at 07:17 left the tap fed real programme at level 0.98 through four silent
+   resumes. The tap's Sleep EQ filters kept one bad sample (NaN/infinite) for
    good, and the limiter's clamp made it a flat, inaudible +1. Now `LimiterDSP` plays such a
    sample as silence and touches only the frames the source provided. Set up as on the phone that
    morning: Sleep EQ on, Soften loud moments on, a podcast playing on pair A, screen locked.
@@ -171,9 +173,10 @@ Install via Xcode onto the device (not the simulator). Then:
       switching episodes. Note whether the noise bed was audible throughout.
    b. Do (a) three times in a row, once of them in Focus. ✅ Audible every time.
    c. Do (a) with the full player open. ✅ The clock moves only while you hear it.
-   If it's silent: don't switch episodes yet. Pause and play once, wait 10 s, then **Export the
-   playback log** and read the `route change:` and `podcast resume:` lines. `signal` climbing
-   with `out` stuck: the tap muted it (look for `podcast tap: bad samples`). `out` climbing too:
+   If it's silent: don't switch episodes yet. Wait 10 s, pause and play once, wait 10 s more, then
+   **Export the playback log** and read the `route change:`, `route change +10s:` and
+   `podcast resume:` lines. `signal` climbing with `out` stuck: the tap muted it (look for
+   `podcast tap: bad samples`). `out` climbing too:
    the sound left the tap and got lost on the route (the other suspect). Then switch episodes
    and note whether that brings it back.
 

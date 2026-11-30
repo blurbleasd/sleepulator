@@ -119,10 +119,14 @@ Why the rules:
 - **Limiter fail-open:** a `playbackNote` raised an amber banner on Home all night.
 - **Disposable AVPlayer:** an interruption can kill an AVPlayer + tap pipeline for good; only a new
   AVPlayer recovers. The tap-heartbeat watchdog catches "clock running, no audio".
-- **Nothing that isn't a number in the tap:** 2026-11-30, 07:16–07:19, a second pair of
-  headphones connected, the first dropped and came back. The podcast resumed silent four times at
-  level 0.98 while the tap's `fed` and `signal` counters climbed at the normal ~10.8 buffers a
-  second (real programme going in), and only switching episodes brought it back. The Sleep EQ's
+- **Nothing that isn't a number in the tap:** 2026-11-30 at about 07:30, a second pair of
+  headphones connected mid-episode (07:32:26) and the first came back (07:34:05). The noise bed
+  played on; the podcast's clock ran in silence until a new episode at 07:57:50. Nothing was logged
+  in between, which is why each route change now logs the tap's counters again 10 s later. Earlier
+  that morning (07:16–07:19) the same steps, with the first pair dropping out, ended the same way:
+  four resumes at level 0.98 while the tap's `fed` and `signal` counters climbed at the normal
+  ~10.8 buffers a second (real programme going in), and only a new episode brought sound back. The
+  Sleep EQ's
   one-pole filters had no guard: one NaN or infinite sample stayed in them for good, and the
   limiter's `max(-1, min(1, x))` turns a NaN into +1, a flat signal nobody hears. A new episode is
   a new tap with clean filters, which is why switching fixed it. The likely way in is the route

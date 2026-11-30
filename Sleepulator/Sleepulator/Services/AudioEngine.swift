@@ -1669,6 +1669,14 @@ final class AudioEngine: ObservableObject {
         }
         let from = ports(note.userInfo?[AVAudioSessionRouteChangePreviousRouteKey] as? AVAudioSessionRouteDescription)
         Log.timer.notice("route change: reason=\(reasonValue, privacy: .public) (headphones-gone=\(reason == .oldDeviceUnavailable, privacy: .public)) from=\(from, privacy: .public) to=\(ports(session.currentRoute), privacy: .public) sr=\(Int(session.sampleRate), privacy: .public) podcast=\(self.isPodPlaying ? "playing" : "paused", privacy: .public) \(self.podPlayer.tapTrail, privacy: .public)")
+        // The same counters 10 s on, whatever happens next: on 2026-11-30 the first pair came back
+        // at 07:34 mid-episode with no pause and no resume after it, and the log said nothing more
+        // until a new episode at 07:57, so nothing showed whether sound still left the tap. Log
+        // only: nothing waits on this timer.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+            guard let self else { return }
+            Log.timer.notice("route change +10s: reason=\(reasonValue, privacy: .public) to=\(ports(AVAudioSession.sharedInstance().currentRoute), privacy: .public) podcast=\(self.isPodPlaying ? "playing" : "paused", privacy: .public) \(self.podPlayer.tapTrail, privacy: .public)")
+        }
         nightJournal.note(reason == .oldDeviceUnavailable ? "headphones out" : "route change \(reasonValue)")
 
         // Headphones unplugged: follow the HIG for spoken media — pause the podcast so a
