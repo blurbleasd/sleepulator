@@ -150,7 +150,14 @@ code a rule protects. If the two disagree, this file wins.
   sleep fade live there even with the limiter off). `PodcastPlayer` rebuilds the AVPlayer on item
   failure, media-services reset, or its tap-heartbeat watchdog. Never reintroduce one AVPlayer for
   the process. If a podcast is "playing but silent", read the exported log's `podcast resume:` /
-  `rebuilding the AVPlayer` lines before touching volume code.
+  `route change:` / `rebuilding the AVPlayer` lines before touching volume code: `signal` climbing
+  with `out` stuck is the tap muting it, both climbing is the sound lost after the tap
+  (`PodcastPlayer.tapTrail`).
+- **Nothing that isn't a number gets into the tap's filters.** The Sleep EQ, the leveler and the
+  ceiling are recursive, so one NaN or infinite sample used to mute the episode until the next one
+  loaded. `LimiterDSP` (unit-tested) plays such a sample as silence, puts back any state that goes
+  bad, clamps a NaN to 0 (never +1), and touches only the frames the source provided
+  (`framesToProcess`). New DSP in the tap goes inside that guard.
 - **Now playing is `AudioEngine.loadedEpisode`, never the queue head.** All loads go through
   `loadPodcast` (an unqueued episode gets a title-only stand-in). Player views resolve the hero and
   Up Next through `NowPlayingState`, not `queue.first` / `dropFirst()`; the player's queue edits

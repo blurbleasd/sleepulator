@@ -119,6 +119,17 @@ Why the rules:
 - **Limiter fail-open:** a `playbackNote` raised an amber banner on Home all night.
 - **Disposable AVPlayer:** an interruption can kill an AVPlayer + tap pipeline for good; only a new
   AVPlayer recovers. The tap-heartbeat watchdog catches "clock running, no audio".
+- **Nothing that isn't a number in the tap:** 2026-11-30, 07:16–07:19, a second pair of
+  headphones connected, the first dropped and came back. The podcast resumed silent four times at
+  level 0.98 while the tap's `fed` and `signal` counters climbed at the normal ~10.8 buffers a
+  second (real programme going in), and only switching episodes brought it back. The Sleep EQ's
+  one-pole filters had no guard: one NaN or infinite sample stayed in them for good, and the
+  limiter's `max(-1, min(1, x))` turns a NaN into +1, a flat signal nobody hears. A new episode is
+  a new tap with clean filters, which is why switching fixed it. The likely way in is the route
+  change: the tap ran all `numberFrames` frames even when the source provided fewer, so memory the
+  source hadn't filled went through the filters. Not proven on the phone: the counters then
+  couldn't say. The same signature (level 1.0, audio flowing, Bluetooth, silent) was the
+  unexplained 07:12 resume of 2026-11-13.
 - **Now playing:** `loadedEpisode` outlives the queue moving on (the sleep-aware hold, a removal).
 - **A pause during a load:** before `playWhenLoaded`, a lock-screen pause, a call or the timer's
   terminal stop during an auto-advance was undone, and the playing edge could arm a fresh night
