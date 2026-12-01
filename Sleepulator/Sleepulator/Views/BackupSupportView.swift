@@ -77,8 +77,7 @@ struct BackupSupportView: View {
         .background(pal.bg.ignoresSafeArea())
         .tint(pal.controlTint)
         .miniPlayerClearance()
-        .navigationTitle("Backup & support")
-        .navigationBarTitleDisplayMode(.inline)
+        .barTitle("Backup & support", pal: pal)
         .onAppear { backup.pageAppeared() }
         .onDisappear {
             backup.pageDisappeared()

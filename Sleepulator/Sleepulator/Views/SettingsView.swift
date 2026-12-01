@@ -189,8 +189,7 @@ struct SettingsView: View {
             .tint(pal.controlTint)
             // Room for the floating mini-player, measured.
             .miniPlayerClearance()
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.large)
+            .largeBarTitle("Settings", pal: pal)
             .onChange(of: focusMode) { showOtherMode = false }
         }
     }
@@ -441,8 +440,7 @@ struct DiagnosticsListView: View {
         }
         // Room for the floating mini-player, measured (a pushed page ends at the bottom edge).
         .miniPlayerClearance()
-        .navigationTitle("Reports from iOS")
-        .navigationBarTitleDisplayMode(.inline)
+        .barTitle("Reports from iOS", pal: pal)
         .onAppear {
             reports = MetricsCollector.shared.payloadFiles().map { url in
                 Report(url: url, isCrash: url.lastPathComponent.hasPrefix("diagnostic"),

@@ -40,8 +40,8 @@ struct AppleMusicPickerView: View {
                     resultsList
                 }
             }
-            .navigationTitle("Apple Music")
-            .navigationBarTitleDisplayMode(.inline)
+            // Focus only, so Focus's text colour (the mixer row that opens it shows only there).
+            .barTitle("Apple Music", pal: Palette(focusMode: audio.focusMode))
             .searchable(text: $query, prompt: "Songs, albums, playlists")
             .onSubmit(of: .search) { Task { await runSearch() } }
             .toolbar {

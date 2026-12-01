@@ -427,6 +427,58 @@ struct EmberButtonStyle: ButtonStyle {
     }
 }
 
+// MARK: - Bar titles
+
+/// A navigation bar's title, drawn by the app in the mode's text colour. The system draws its own
+/// in plain white: 255 beside the palette's cream at 228, the brightest words on a night page
+/// (the 2026-11-29 critique measured them).
+private struct BarTitleText: View {
+    let title: String
+    let pal: Palette
+    var large = false
+
+    var body: some View {
+        Text(title)
+            .font(large ? .largeTitle.bold() : .headline)
+            .foregroundStyle(pal.text)
+            .lineLimit(1)
+            .frame(maxWidth: large ? .infinity : nil, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
+            // The bar doesn't grow with the text size, so the title stops where it still fits.
+            .dynamicTypeSize(...(large ? DynamicTypeSize.accessibility1 : DynamicTypeSize.xxxLarge))
+    }
+}
+
+extension View {
+    /// The inline title of a pushed page or a sheet, in the mode's text colour. It sets the
+    /// page's `navigationTitle` as well: VoiceOver and the back button read that, and the bar's
+    /// title slot (`.title`, which is `.principal` before iOS 26) draws over it.
+    func barTitle(_ title: String, pal: Palette) -> some View {
+        navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .title) { BarTitleText(title: title, pal: pal) }
+            }
+    }
+
+    /// A tab root's large title ("Podcasts", "Settings") in the mode's text colour, from iOS 26:
+    /// the large-title slot while the title sits out of line, the title slot once it has
+    /// collapsed into the bar. Earlier systems have no large-title slot and keep their white
+    /// title. It stays on `.large` (`.inlineLarge` with a custom large title is reported to lose
+    /// the collapsed title on iOS 26.5) and keeps `navigationTitle`, which the slot needs.
+    @ViewBuilder func largeBarTitle(_ title: String, pal: Palette) -> some View {
+        let page = navigationTitle(title).navigationBarTitleDisplayMode(.large)
+        if #available(iOS 26, *) {
+            page.toolbar {
+                ToolbarItem(placement: .largeTitle) { BarTitleText(title: title, pal: pal, large: true) }
+                ToolbarItem(placement: .title) { BarTitleText(title: title, pal: pal) }
+            }
+        } else {
+            page
+        }
+    }
+}
+
 // MARK: - Sheet close
 
 /// How every sheet closes, besides a swipe down: an xmark at the top right in a faint disc, dim,

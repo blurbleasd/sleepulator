@@ -46,8 +46,7 @@ struct OPMLSelectionView: View {
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(pal.bg.ignoresSafeArea())
-            .navigationTitle("Import Shows")
-            .navigationBarTitleDisplayMode(.inline)
+            .barTitle("Import Shows", pal: pal)
             .toolbar {
                 // The close every sheet has; on the left here, since Import takes the right.
                 SheetCloseToolbarItem(pal: pal, placement: .cancellationAction) { dismiss() }

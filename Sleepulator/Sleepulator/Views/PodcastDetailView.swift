@@ -155,8 +155,7 @@ struct PodcastDetailView: View {
                 }
             }
         }
-        .navigationTitle(podcast.name)
-        .navigationBarTitleDisplayMode(.inline)
+        .barTitle(podcast.name, pal: pal)
         .searchable(text: $episodeSearch, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search episodes")
         // An alert, not a confirmation dialog: iOS 26 draws that as a popover with no Cancel, so
         // the way back was a tap outside it. Home's confirms are alerts for the same reason.

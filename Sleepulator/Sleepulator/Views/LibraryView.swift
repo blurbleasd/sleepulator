@@ -224,8 +224,7 @@ struct LibraryView: View {
             }
             // Room for the floating mini-player (the empty state used to sit under it).
             .miniPlayerClearance()
-            .navigationTitle("Podcasts")
-            .navigationBarTitleDisplayMode(.large)
+            .largeBarTitle("Podcasts", pal: pal)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button(action: {
@@ -544,8 +543,7 @@ struct AddPodcastSheet: View {
                 }
                 .padding(.top, UI.sm)
             }
-            .navigationTitle("Add Podcast")
-            .navigationBarTitleDisplayMode(.inline)
+            .barTitle("Add Podcast", pal: pal)
             // The sheet could only be swiped away before; then a Cancel on the left. Now the close
             // every sheet has: each add is its own commit, so there is nothing here to cancel.
             .toolbar { SheetCloseToolbarItem(pal: pal) { dismiss() } }
