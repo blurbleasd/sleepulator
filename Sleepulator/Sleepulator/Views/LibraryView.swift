@@ -890,7 +890,9 @@ struct EpisodeRowView: View {
                 // Thumbnail
                 if !typeSize.isAccessibilitySize {
                     if let artStr = ep.artworkUrl ?? podcast.artworkUrl, let url = URL(string: artStr) {
+                        // Dimmed in Sleep with the show's header above it (`Palette.artOpacity`).
                         CachedAsyncImage(url: url, size: 48, cornerRadius: 8)
+                            .opacity(pal.artOpacity)
                             .accessibilityHidden(true)
                     } else {
                         Image(systemName: "mic.fill")
