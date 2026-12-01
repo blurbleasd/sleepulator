@@ -96,13 +96,16 @@ struct CachedAsyncImage: View {
 /// bottom-falls-to-shadow gradient hairline, a true-black drop shadow, and — for warm (Sleep)
 /// palettes only — a barely-there warm wash so the cool system material stops fighting the dusk.
 /// Pass `pal` from sound-carrying surfaces; the no-arg form stays neutral (Settings, utilities).
-/// The bedtime true-OLED path is untouched: flat 4% white, no shadow, pixels stay off.
+/// The bedtime true-OLED path is flat: 4% of the text colour, no shadow, pixels stay off. No plain
+/// white anywhere: the hairlines and the bedtime fill take the mode's text colour.
 struct GlassPanel: ViewModifier {
     var pal: Palette? = nil
     @AppStorage("bedtimeMode") private var bedtimeMode = false
+    /// The mode, for a panel given no palette (AudioEngine writes the key).
+    @AppStorage("focusMode") private var focusMode = false
 
-    /// The hairline that catches the implied overhead light — palette text for warmth, else white.
-    private var edge: Color { pal?.text ?? .white }
+    /// The hairline that catches the implied overhead light: the mode's text colour, never white.
+    private var edge: Color { (pal ?? Palette(focusMode: focusMode)).text }
 
     func body(content: Content) -> some View {
         content
@@ -110,7 +113,7 @@ struct GlassPanel: ViewModifier {
             .padding(.vertical, UI.md)
             .background {
                 if bedtimeMode {
-                    Color.white.opacity(0.04)
+                    edge.opacity(0.04)
                 } else {
                     ZStack {
                         // ultraThin (vs regular) reads as a lighter, less "boxy" card.
@@ -128,13 +131,13 @@ struct GlassPanel: ViewModifier {
             .overlay(
                 RoundedRectangle(cornerRadius: UI.cardRadius, style: .continuous)
                     .strokeBorder(
-                        // Bedtime keeps the original dim white hairline — the warm cream gradient
-                        // would emit ~3× more light on the top rim of every panel, defeating the
-                        // pixels-off OLED intent of the bedtime path.
+                        // Bedtime keeps a flat, thinner hairline — the top-lit gradient would
+                        // emit more light on the top rim of every panel, defeating the pixels-off
+                        // OLED intent of the bedtime path.
                         bedtimeMode
-                            ? LinearGradient(colors: [.white.opacity(0.10), .white.opacity(0.10)],
+                            ? LinearGradient(colors: [edge.opacity(0.10), edge.opacity(0.10)],
                                              startPoint: .top, endPoint: .bottom)
-                            : LinearGradient(colors: [edge.opacity(0.16), .white.opacity(0.02)],
+                            : LinearGradient(colors: [edge.opacity(0.16), edge.opacity(0.02)],
                                              startPoint: .top, endPoint: .bottom),
                         lineWidth: bedtimeMode ? 0.5 : 1)
             )

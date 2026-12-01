@@ -282,7 +282,7 @@ struct ContentView: View {
                     }
                     .overlay(
                         // The caption fades out after a few seconds: under the veil it was the
-                        // only lit element on screen — a fixed, dim-white string held for eight
+                        // only lit element on screen — a fixed, dim string held for eight
                         // hours a night is a textbook OLED burn-in anchor, and fading it lets
                         // the panel go true black. VoiceOver keeps the label below regardless.
                         // It says what a tap does: the first only glances (VeilGlance). "Tap to
@@ -290,7 +290,7 @@ struct ContentView: View {
                         // wakes and the label below already says so.
                         Text("Tap once to glance, twice to wake")
                             .font(.caption)
-                            .foregroundColor(.white.opacity(0.16))
+                            .foregroundColor(pal.text.opacity(0.16))
                             .opacity(veilCaptionShown ? 1 : 0)
                             .allowsHitTesting(false)   // a tap on the words is a tap on the veil
                     )
