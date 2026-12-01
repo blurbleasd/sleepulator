@@ -4524,6 +4524,37 @@ final class PodcastItemEndTests: XCTestCase {
 
 // MARK: - Settings' pure rules
 
+/// The app's own switch (`PaletteSwitchStyle`): what a sideways drag across it does.
+final class SwitchDragTests: XCTestCase {
+
+    func testADragTowardTheOnSideTurnsItOnAndBackTurnsItOff() {
+        XCTAssertEqual(SwitchDrag.target(CGSize(width: 30, height: 0)), true)
+        XCTAssertEqual(SwitchDrag.target(CGSize(width: -30, height: 0)), false)
+        // A thumb never travels dead level.
+        XCTAssertEqual(SwitchDrag.target(CGSize(width: 30, height: 10)), true)
+        XCTAssertEqual(SwitchDrag.target(CGSize(width: -30, height: -10)), false)
+    }
+
+    func testATapsWobbleIsNotADrag() {
+        XCTAssertNil(SwitchDrag.target(.zero))
+        XCTAssertNil(SwitchDrag.target(CGSize(width: SwitchDrag.minimum - 1, height: 0)))
+        XCTAssertEqual(SwitchDrag.target(CGSize(width: SwitchDrag.minimum, height: 0)), true)
+    }
+
+    /// Settings' switches run down the edge a right thumb scrolls from.
+    func testAScrollThatBeganOnTheSwitchLeavesItAlone() {
+        XCTAssertNil(SwitchDrag.target(CGSize(width: 0, height: 120)))
+        XCTAssertNil(SwitchDrag.target(CGSize(width: 20, height: -90)))
+        // Slanted: only twice as far across as down isn't clearly sideways.
+        XCTAssertNil(SwitchDrag.target(CGSize(width: 40, height: 20)))
+    }
+
+    func testRightToLeftMirrorsTheOnSide() {
+        XCTAssertEqual(SwitchDrag.target(CGSize(width: 30, height: 0), rightToLeft: true), false)
+        XCTAssertEqual(SwitchDrag.target(CGSize(width: -30, height: 0), rightToLeft: true), true)
+    }
+}
+
 final class SettingsRulesTests: XCTestCase {
 
     func testLimiterChoiceReadsTheStoredFlags() {

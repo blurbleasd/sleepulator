@@ -324,6 +324,149 @@ struct VolumeBar: View {
     }
 }
 
+// MARK: - PaletteSwitch (the app's own switch)
+
+/// Where a sideways drag across the switch leaves it. Pure, so the rule is unit-tested.
+enum SwitchDrag {
+    /// A shorter drag is a tap's wobble.
+    static let minimum: CGFloat = 12
+
+    /// On for a drag toward the on side, off for one away from it, nil for a drag that isn't
+    /// clearly sideways: a scroll that began on the switch must not flip it.
+    static func target(_ translation: CGSize, rightToLeft: Bool = false) -> Bool? {
+        let dx = translation.width, dy = translation.height
+        guard abs(dx) >= minimum, abs(dx) > 2 * abs(dy) else { return nil }
+        return (dx > 0) != rightToLeft
+    }
+}
+
+/// The system switch's own footprint, so no row changes height and the switch sits where it did:
+/// 63 × 28 with a pill knob from iOS 26, 51 × 31 with a round one before.
+private struct SwitchMetrics {
+    let width: CGFloat
+    let height: CGFloat
+    let knobWidth: CGFloat
+    /// The gap between the knob and the track's edge.
+    let inset: CGFloat = 2
+
+    static var current: SwitchMetrics {
+        if #available(iOS 26, *) { return SwitchMetrics(width: 63, height: 28, knobWidth: 38) }
+        return SwitchMetrics(width: 51, height: 31, knobWidth: 27)
+    }
+}
+
+/// Every switch in the app. The system's knob is plain white (255 beside the palette's cream at
+/// 228), the brightest thing on a 2am Settings list, and SwiftUI has no setting for it, so the app
+/// draws its own, as it does its fader (`VolumeBar`). On: the knob in the mode's text colour on a
+/// `controlTint` track (copper in Sleep, the accent in Focus). Off: a dim knob on a dim track, so
+/// the two states differ by place, by track and by how bright the knob is. Disabled: dimmer still.
+/// The system switch's size, place and tap; a sideways drag sets it too (`SwitchDrag`).
+///
+/// VoiceOver, Voice Control and XCUITest get a standard switch (`accessibilityRepresentation`), so
+/// a caller's label, hint and value modifiers apply as they did to the system's.
+struct PaletteSwitchStyle: ToggleStyle {
+    let pal: Palette
+    /// False for a switch with no words beside it (the mixer's rows): only the switch, hugging it.
+    /// A custom style can't see `labelsHidden()`.
+    var showsLabel = true
+
+    func makeBody(configuration: Configuration) -> some View {
+        PaletteSwitch(configuration: configuration, pal: pal, showsLabel: showsLabel)
+    }
+}
+
+extension ToggleStyle where Self == PaletteSwitchStyle {
+    /// The app's own switch (`PaletteSwitchStyle`).
+    static func palette(_ pal: Palette, showsLabel: Bool = true) -> PaletteSwitchStyle {
+        PaletteSwitchStyle(pal: pal, showsLabel: showsLabel)
+    }
+}
+
+private struct PaletteSwitch: View {
+    let configuration: ToggleStyleConfiguration
+    let pal: Palette
+    let showsLabel: Bool
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var layoutDirection
+
+    /// The least height a thumb gets, whatever the switch's own.
+    private static let touchHeight: CGFloat = 44
+
+    var body: some View {
+        Group {
+            if showsLabel {
+                // The system's row: words leading, the switch trailing, centred on them.
+                HStack(spacing: UI.md) {
+                    configuration.label.frame(maxWidth: .infinity, alignment: .leading)
+                    control
+                }
+            } else {
+                control
+            }
+        }
+        // A real switch for assistive tech, bound to the same value. Its style is named so it
+        // doesn't pick this one up from the environment and recurse.
+        .accessibilityRepresentation {
+            Toggle(isOn: configuration.$isOn) { configuration.label }
+                .toggleStyle(.switch)
+        }
+    }
+
+    private var control: some View {
+        let m = SwitchMetrics.current
+        let on = configuration.isOn
+        // Reach past the drawn switch to a full 44 pt of height without growing the row: the
+        // padding widens the touch shape, the matching negative padding gives the layout back.
+        let reach = max(0, (Self.touchHeight - m.height) / 2)
+        return ZStack {
+            // The track: carved like the fader's channel, a darker hairline along its top edge.
+            Capsule()
+                .fill(on ? pal.controlTint : pal.text.opacity(0.16))
+                .overlay(
+                    Capsule().strokeBorder(
+                        LinearGradient(colors: [.black.opacity(0.3), .black.opacity(0)],
+                                       startPoint: .top, endPoint: .bottom),
+                        lineWidth: 1))
+            // The knob: top-lit like the fader's thumb, never brighter than the mode's text.
+            let knob = on ? pal.text : pal.dim
+            Capsule()
+                .fill(LinearGradient(colors: [knob, knob.opacity(0.86)], startPoint: .top, endPoint: .bottom))
+                .overlay(Capsule().strokeBorder(.black.opacity(0.18), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.35), radius: 1.5, y: 1)
+                .frame(width: m.knobWidth, height: m.height - 2 * m.inset)
+                .frame(maxWidth: .infinity, alignment: on ? .trailing : .leading)
+                .padding(m.inset)
+        }
+        .frame(width: m.width, height: m.height)
+        .opacity(isEnabled ? 1 : 0.4)
+        .animation(reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.28, dampingFraction: 0.82),
+                   value: on)
+        .padding(.vertical, reach)
+        .contentShape(Rectangle())
+        .onTapGesture { set(!on) }
+        // Simultaneous, so a scroll that starts on the switch still scrolls the list.
+        .simultaneousGesture(
+            DragGesture(minimumDistance: SwitchDrag.minimum)
+                .onEnded { drag in
+                    if let target = SwitchDrag.target(drag.translation,
+                                                      rightToLeft: layoutDirection == .rightToLeft),
+                       target != on {
+                        set(target)
+                    }
+                })
+        .padding(.vertical, -reach)
+    }
+
+    /// One write per touch (the mixer's bindings toggle whatever they're handed), with the light
+    /// tap the system switch gives.
+    private func set(_ on: Bool) {
+        guard isEnabled else { return }
+        configuration.isOn = on
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+}
+
 /// Segmented chip selector (noise type, binaural preset). The selected chip used to be a solid
 /// full-saturation accent fill — literally the brightest surface on the 2am screen. Inverted to an
 /// *ember*: a dim accent-tint fill, accent text, and a top-lit gradient hairline — lit from within,

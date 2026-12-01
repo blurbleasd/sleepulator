@@ -238,13 +238,14 @@ final class NightVeilUITests: XCTestCase {
         let noise = app.switches.matching(NSPredicate(format: "label IN %@", Self.noiseNames)).firstMatch
         XCTAssertTrue(noise.waitForExistence(timeout: 5), "No noise switch in the mixer")
         // A slow CI simulator sometimes drops a synthesized tap on the switch (it never moves, on
-        // target, enabled and hittable), so go round again, each time a different way in: the
-        // SwiftUI toggle, the UISwitch inside it, a drag of the knob. It's re-read before each
-        // try, so a late one can't be undone by the next.
+        // target, enabled and hittable), so go round again, a different way in: a tap, a drag
+        // toward on, a tap again. (The app draws its own switch now, so there is no UISwitch
+        // inside it to tap.) It's re-read before each try, so a late one can't be undone by the
+        // next.
         let attempts: [() -> Void] = [
             { noise.tap() },
-            { noise.switches.firstMatch.exists ? noise.switches.firstMatch.tap() : noise.tap() },
             { noise.swipeRight() },
+            { noise.tap() },
         ]
         var on = false
         for attempt in attempts {

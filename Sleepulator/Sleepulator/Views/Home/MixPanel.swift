@@ -175,8 +175,7 @@ struct AppleMusicMixRow: View {
                     get: { audio.appleMusicOn },
                     set: { _ in audio.toggleAppleMusic() }
                 ))
-                .labelsHidden()
-                .tint(pal.controlTint)   // every switch's one tint (Palette.controlTint)
+                .toggleStyle(.palette(pal, showsLabel: false))   // the app's own switch, like every other
             }
             .frame(minHeight: 44)
             .accessibilityElement(children: .combine)

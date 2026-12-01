@@ -187,6 +187,8 @@ struct SettingsView: View {
             .scrollContentBackground(.hidden)
             .background(pal.bg.ignoresSafeArea())
             .tint(pal.controlTint)
+            // Every switch on the list is the app's own (`PaletteSwitchStyle`).
+            .toggleStyle(.palette(pal))
             // Room for the floating mini-player, measured.
             .miniPlayerClearance()
             .largeBarTitle("Settings", pal: pal)
@@ -459,7 +461,7 @@ private extension View {
 
 /// A settings row's label: the title in the text tone, and an optional short note under it in
 /// the dim tone. A disabled row dims its title too: at full cream it read as live, with only the
-/// switch's knob greyed.
+/// switch dimmed.
 struct SettingLabel: View {
     let title: String
     var note: String?
