@@ -2,7 +2,8 @@
 
 **Status:** design brief, confirmed by the user on 2026-11-30. Built on 2026-12-01 on the branch
 `claude/brightness-pass-120b61` (local commits, checked in the simulator only): see "As built" at
-the end. The night check on the phone is `TESTING.md` §AC. It touches no audio and doesn't depend
+the end. On the phone since the evening of 2026-12-01 (a Debug build of `585476c`); the night check
+there, `TESTING.md` §AC, hasn't been run. It touches no audio and doesn't depend
 on Tonight, so it can ride with any install; the plan has it after the glance.
 **Source:** the whole-app critique of 2026-11-29, third priority issue: system chrome outshines the
 palette. Product record: `PRODUCT.md`. What iOS allows was checked on 2026-11-29: see "Checked for
