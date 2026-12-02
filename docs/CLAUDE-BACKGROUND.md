@@ -240,7 +240,9 @@ Why the rules:
   whatever value they're handed, hence one write per touch.
 - **The show page at night:** it was one of the two brighter surfaces (average 37 against the
   library's 22). The user asked on 2026-11-07 for the 2am rules to reach it and confirmed that on
-  2026-11-30.
+  2026-11-30. Its episode rows lost their thumbnails on 2026-12-01, the user's pick from three
+  pictures of the page: dimmed, they were still its brightest pixels, and with the notes'
+  down-arrow they cut titles short.
 - **Swipe actions:** they draw a fixed white label, and `pal.accent` under it is 2.18:1.
 - **Manual starts and the tail:** a fresh `play()` never fires `podPlayer.onResume`, so a podcast
   started in the tail would play at its near-zero fade and then be stopped. The Last Night

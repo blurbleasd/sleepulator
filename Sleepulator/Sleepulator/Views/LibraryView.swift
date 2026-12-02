@@ -759,6 +759,11 @@ struct AddPodcastSheet: View {
     }
 }
 
+/// One episode on a show's page: the unplayed dot (or the player's mark) and the title at the
+/// row's full width, a line of facts under it, and one "…" for everything else. No thumbnail
+/// (chosen by the user on 2026-12-01): it was the brightest thing on the page, most shows repeat
+/// one cover down the list, and with the notes' down-arrow it squeezed titles into a five-part
+/// row. The cost: a show with a cover per episode loses that way to tell them apart.
 struct EpisodeRowView: View {
     let ep: Episode
     // Was `@ObservedObject var audio: AudioEngine`. The row displays nothing from the engine,
@@ -766,7 +771,6 @@ struct EpisodeRowView: View {
     // re-rendered every realized row — the podcast-list scroll storm. It only needs the queue
     // manager to act on taps, held as a plain reference (deliberately NOT observed).
     let queueManager: PodcastQueueManager
-    let podcast: Podcast
     // Resume progress, computed once by the parent from positions.json (was decoded per row).
     var savedProgress: Double = 0
     // Whether this episode is already downloaded — precomputed once by the parent (was a
@@ -819,9 +823,18 @@ struct EpisodeRowView: View {
     @State private var notesText: String? = nil
     @State private var notesPreview: String? = nil
     @State private var showAllNotes = false
-    /// At accessibility sizes the thumbnail goes and the date/length stack, so the title keeps
-    /// room beside the notes and options controls instead of truncating to a few words.
+    /// At accessibility sizes the facts under the title stack and the title takes more lines.
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// The column the dot or the player's mark sits in. Kept when an episode is played and has
+    /// neither, so every title starts on one edge; it grows with the text for the mark's sake.
+    @ScaledMetric(relativeTo: .caption) private var markColumn: CGFloat = 18
+    /// How far above the title's first baseline the dot's centre sits (about half its x-height).
+    @ScaledMetric(relativeTo: .headline) private var dotLift: CGFloat = 5
+    private static let markGap: CGFloat = 6
+
+    /// The line of facts under the title, at 13 pt (the footnote style): nothing on a night
+    /// screen is set at 11 or 12 pt (the user's decision, 2026-12-01).
+    private static let factsFont = Font.system(.footnote, design: .rounded)
 
     /// Played state for VoiceOver: the unplayed dot and the resume bar are visual only.
     private var playedState: String {
@@ -884,39 +897,54 @@ struct EpisodeRowView: View {
         }
     }
 
+    /// The download's state, as a small mark at the end of the line of facts. It sat between the
+    /// title and the row's buttons, taking width from the title.
+    @ViewBuilder private var downloadMark: some View {
+        if let prog = downloadProgress {
+            ProgressView(value: prog)
+                .progressViewStyle(CircularProgressViewStyle())
+                .controlSize(.mini)
+                .tint(pal.dim)
+                .accessibilityLabel("Downloading")
+                .accessibilityValue("\(Int(prog * 100)) percent")
+        } else if isDownloaded {
+            Image(systemName: "checkmark.icloud.fill")
+                .foregroundColor(pal.accent)
+                .font(Self.factsFont)
+                .imageScale(.small)
+                .accessibilityLabel("Downloaded")
+        } else if downloadFailed {
+            Image(systemName: "exclamationmark.icloud")
+                .foregroundColor(pal.accent)
+                .font(Self.factsFont)
+                .imageScale(.small)
+                .accessibilityLabel("Download failed")
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 12) {
-                // Thumbnail
-                if !typeSize.isAccessibilitySize {
-                    if let artStr = ep.artworkUrl ?? podcast.artworkUrl, let url = URL(string: artStr) {
-                        // Dimmed in Sleep with the show's header above it (`Palette.artOpacity`).
-                        CachedAsyncImage(url: url, size: 48, cornerRadius: 8)
-                            .opacity(pal.artOpacity)
-                            .accessibilityHidden(true)
-                    } else {
-                        Image(systemName: "mic.fill")
-                            .foregroundColor(pal.accent)
-                            .frame(width: 48, height: 48)
-                            .background(pal.text.opacity(0.1))
-                            .cornerRadius(8)
-                            .accessibilityHidden(true)
-                    }
-                }
-
+            HStack(alignment: .center, spacing: UI.sm) {
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 7) {
+                    HStack(alignment: .firstTextBaseline, spacing: Self.markGap) {
                         // The loaded episode shows the player's state in place of the unplayed dot
                         // (hidden once played, the conventional podcast cue).
-                        if let nowPlaying {
-                            Image(systemName: nowPlaying.symbol)
-                                .font(.caption)
-                                .foregroundColor(pal.accent)
-                                .accessibilityHidden(true)
-                        } else if !isPlayed {
-                            Circle().fill(pal.accent).frame(width: 7, height: 7)
-                                .accessibilityHidden(true)
+                        Group {
+                            if let nowPlaying {
+                                Image(systemName: nowPlaying.symbol)
+                                    .font(.caption)
+                                    .foregroundColor(pal.accent)
+                            } else if !isPlayed {
+                                Circle().fill(pal.accent).frame(width: 7, height: 7)
+                                    // On the first line's middle, not its baseline.
+                                    .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + dotLift }
+                            } else {
+                                Color.clear.frame(width: 7, height: 7)
+                            }
                         }
+                        .frame(width: markColumn)
+                        .accessibilityHidden(true)
+
                         Text(ep.title)
                             .font(.system(.headline, design: .rounded))
                             .foregroundColor(pal.text.opacity(isPlayed && nowPlaying == nil ? 0.5 : 1.0))
@@ -924,23 +952,23 @@ struct EpisodeRowView: View {
                             .lineLimit(typeSize.isAccessibilitySize ? 5 : 2)
                     }
 
-                    let metadata = typeSize.isAccessibilitySize
+                    let facts = typeSize.isAccessibilitySize
                         ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
                         : AnyLayout(HStackLayout(spacing: 8))
-                    metadata {
+                    facts {
                         if let nowPlaying {
                             Text(nowPlaying.label)
-                                .font(.system(.caption2, design: .rounded).weight(.semibold))
+                                .font(Self.factsFont.weight(.semibold))
                                 .foregroundColor(pal.accent)
                         }
                         if let pubDate = ep.pubDate {
                             Text(relativeDate(pubDate))
-                                .font(.system(.caption2, design: .rounded))
+                                .font(Self.factsFont)
                                 .foregroundColor(pal.dim)
                         }
                         if let lengthStr = lengthLabel {
                             Text(lengthStr)
-                                .font(.system(.caption2, design: .rounded))
+                                .font(Self.factsFont)
                                 .foregroundColor(pal.dim)
                         }
                         if progress > 0 {
@@ -954,62 +982,40 @@ struct EpisodeRowView: View {
                             .frame(width: 40, height: 4)
                             .accessibilityHidden(true)
                         }
+                        downloadMark
                     }
+                    // Under the title, not under the dot.
+                    .padding(.leading, markColumn + Self.markGap)
                 }
                 // Make the title region the VoiceOver button (the bare .onTapGesture below
                 // exposed no trait/label/action). Scoped here so the ellipsis Menu stays a
                 // separately-focusable control instead of being swallowed by a row-wide combine.
-                // .combine composes the label from the title + date + duration Texts.
-                // Don't set an explicit .accessibilityLabel here — it would override the
-                // merged label and drop the publish date and duration from the announcement.
-                // Tap = play (the conventional podcast pattern); show-notes are reached via the
-                // explicit chevron below, exposed to VoiceOver as a named action.
+                // .combine composes the label from the title, the date, the length and the
+                // download state. Don't set an explicit .accessibilityLabel here — it would
+                // override the merged label and drop those from the announcement.
+                // Tap = play (the conventional podcast pattern); show-notes are in the "…" menu,
+                // and exposed to VoiceOver here as a named action.
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityValue(nowPlaying?.label ?? playedState)
-                .accessibilityHint("Plays the episode")
+                // The combined element has one hint, so a failed download's way out rides here.
+                .accessibilityHint(downloadFailed ? "Plays the episode. To download it again, use Episode options."
+                                                  : "Plays the episode")
                 .accessibilityAction { queueManager.playEpisode(ep) }
                 .accessibilityAction(named: Text(isExpanded ? "Hide notes" : "Show notes")) {
                     toggleNotes()
                 }
-                Spacer()
-
-                if let prog = downloadProgress {
-                    ProgressView(value: prog)
-                        .progressViewStyle(CircularProgressViewStyle())
-                        .frame(width: 20, height: 20)
-                        .accessibilityLabel("Downloading")
-                        .accessibilityValue("\(Int(prog * 100)) percent")
-                } else if isDownloaded {
-                    Image(systemName: "checkmark.icloud.fill")
-                        .foregroundColor(pal.accent)
-                        .font(.caption)
-                        .accessibilityLabel("Downloaded")
-                } else if downloadFailed {
-                    Image(systemName: "exclamationmark.icloud")
-                        .foregroundColor(pal.accent)
-                        .font(.caption)
-                        .accessibilityLabel("Download failed")
-                        .accessibilityHint("Try again from Episode options")
-                }
-
-                // Visible disclosure for show-notes (only when there are any). Separate from the
-                // row's tap-to-play so reading the notes never starts playback by accident.
-                if ep.description != nil {
-                    Button {
-                        toggleNotes()
-                    } label: {
-                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                            .font(.caption.weight(.semibold))
-                            .foregroundColor(pal.dim)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PlainButtonStyle())
-                    .accessibilityLabel(isExpanded ? "Hide notes" : "Show notes")
-                }
+                Spacer(minLength: 0)
 
                 Menu {
+                    // The notes used to have their own down-arrow in the row. Reading them still
+                    // never starts playback: this only opens them under the row.
+                    if ep.description != nil {
+                        Button(action: toggleNotes) {
+                            Label(isExpanded ? "Hide notes" : "Show notes", systemImage: "text.alignleft")
+                        }
+                    }
+
                     Button(action: {
                         queueManager.playEpisode(ep)
                     }) {
@@ -1061,12 +1067,15 @@ struct EpisodeRowView: View {
                         }
                     }
                 } label: {
+                    // A small, dim disc: one of these per row was a column of lit circles down
+                    // the page. The touch target is still 44 pt.
                     Image(systemName: "ellipsis")
+                        .font(.footnote.weight(.semibold))
                         .foregroundColor(pal.dim)
-                        .padding(8)
+                        .frame(width: 32, height: 32)
+                        .background(Circle().fill(pal.text.opacity(0.05)))
                         .frame(minWidth: 44, minHeight: 44)
-                        .background(pal.text.opacity(0.05))
-                        .clipShape(Circle())
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(PlainButtonStyle())
                 .accessibilityLabel("Episode options")
@@ -1093,7 +1102,8 @@ struct EpisodeRowView: View {
                             .contentShape(Rectangle())
                     }
                 }
-                .padding(.leading, typeSize.isAccessibilitySize ? 0 : 60)
+                // Under the title.
+                .padding(.leading, typeSize.isAccessibilitySize ? 0 : markColumn + Self.markGap)
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }

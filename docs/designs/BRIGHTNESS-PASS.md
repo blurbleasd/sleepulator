@@ -160,3 +160,35 @@ runs iOS 27).
   all the same.
 - **The Add sheet's title is cream** (it is in the list of small titles). The rest of the sheet is
   unchanged.
+
+### Episode rows without a thumbnail (added 2026-12-01, after the first build)
+
+Not in the brief. The user chose it from three pictures of the show page, because the first build
+only took the page's average from 35.8 to 32.8 and the critique had found episode titles cut short
+by a five-part row (thumbnail, dot, title, down-arrow, "…"). In both modes:
+
+- No thumbnail. The header artwork is as above.
+- The unplayed dot (or the player's mark) and the title, on up to two lines across the row.
+- Under the title, the same facts as before (the now-playing label, the date, the length, the
+  progress mark), now at 13 pt, not 11: the user decided the same day that nothing on a night
+  screen is set at 11 or 12 pt. The download's state (downloading, downloaded, failed) is a small
+  mark at the end of this line, with the VoiceOver labels it had.
+- No down-arrow. "Show notes" / "Hide notes" is the first item of the "…" menu and opens the same
+  notes under the row; VoiceOver keeps the named action on the title.
+- "…" is a 32 pt dim disc inside the same 44 pt touch target.
+- Unchanged: a tap plays, both swipes, the menu's other items, and the row not observing the engine.
+
+Accepted cost: a show with a cover per episode loses that way to tell its episodes apart.
+
+Measured the same way: the page's average is 32.0 (32.8 with dimmed thumbnails, 35.8 before the
+pass). The fall is small because the titles now show in full, and they are the cream text. Nothing
+on the page that the app draws is above 229.
+
+Three things beyond the request:
+
+- A played episode has no dot, and its title used to start further left than its neighbours'. The
+  dot's column is now kept for every row, so all titles start on one edge.
+- The dot sits on the title's first line, not midway down a two-line title.
+- VoiceOver gives a combined element one hint, so the failed download's "try again from Episode
+  options" is now part of the row's hint. A download's percentage isn't spoken on the row any more
+  (the row's value is Unplayed, In progress or Played).

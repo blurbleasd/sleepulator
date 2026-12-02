@@ -137,7 +137,6 @@ struct PodcastDetailView: View {
                                 ForEach(visibleEpisodes) { ep in
                                     EpisodeRowView(ep: ep,
                                                    queueManager: audio.queueManager,
-                                                   podcast: podcast,
                                                    savedProgress: progress(for: ep),
                                                    initiallyDownloaded: downloadedUrls.contains(ep.audioUrl),
                                                    initiallyPlayed: audio.finishedEpisodes.contains(ep.id),
