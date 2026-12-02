@@ -56,6 +56,14 @@ Second round:
 12. Build after PR #54 has merged, from main. One change at a time on the phone.
 13. Step 1 goes on the phone and is lived with before step 2 is built.
 
+Third round (2026-12-01):
+
+14. One typeface: everything the app draws uses the rounded face. Text the system draws (alerts,
+    tab labels, menus, search fields) stays as the system sets it.
+15. Smallest text on night screens: 15 pt for anything acted on or checked at a glance; 13 pt
+    allowed for explanatory notes; nothing at 11 or 12 pt.
+16. The first-run card reads "This is tonight" (words below).
+
 Stated to the user and not objected to:
 
 - The ring stays the hands-on way to set the length. Its track and handle get stronger; how much is
@@ -205,9 +213,26 @@ It is the player and the place to choose tonight's episode.
 - VoiceOver: each row is one button, for example "Sounds, Brown and Deep. Opens tonight's sounds."
   The Listening row speaks the whole title.
 
+## The first-run card
+
+Shown in the band between the ring and the rows, as today's card is, until the first start from
+rest, the first use of a row or the ring, or "Got it".
+
+- Title: "This is tonight"
+- Words: "Tap the orb to start it. Tap a line to change the sounds, what you listen to, or when it
+  ends."
+- On a small phone: "Tap the orb to start. Tap a line to change it."
+- Button: "Got it"
+
+The "sleep timer moved" note is removed. Its words name Build mix, and it was written for people
+who used the app before the ring.
+
 ## Layout rules
 
-- Nothing on Home or in the sheet is set below 15 pt.
+- Type: everything the app draws on Home and in the sheet uses the rounded face. Anything acted on
+  or checked at a glance is 15 pt or more; an explanatory note may be 13 pt; nothing is 11 or
+  12 pt. One helper for the app's text styles (for example in `Theme.swift`), so the face is set in
+  one place and not at each call.
 - Large text: each row stacks its label over its value. If the screen runs out of room, the ring
   shrinks first and then the rows scroll. Don't cap the text size to make it fit.
 - Nothing brighter than the palette's cream text. No solid amber slabs. Every switch uses
@@ -234,6 +259,7 @@ phone changes one thing at a time. Step 1 is installed and lived with before ste
   other tabs keep it.
 - Backdrop moves to Settings ▸ Display; the Breathing exercise moves to Settings ▸ Sleep.
 - The ring's stronger track and handle.
+- The first-run card's new words; the "sleep timer moved" note goes.
 - "+15m" on Home (`BumpTimerButton`) stays until the glance has its own "+15m", so the
   last-two-minutes rescue is never missing in between.
 
@@ -306,6 +332,11 @@ From `CLAUDE.md`; none of them change here.
   iOS 26.1 and later only (see below).
 - Focus's screens.
 - The wording drift found by the critique, beyond the time-left phrase above.
+- The type rules (decisions 14 and 15) across the rest of the app: a small sweep of its own. The
+  two faces are mixed within files today (the timer sheet is 3 rounded of 10 font calls; Settings
+  and the mini-player have none), and 63 places use text under 15 pt: 11 at 11 pt (the
+  mini-player's status), 23 at 12 pt (sound chips, the player's "how tonight ends") and 29 at
+  13 pt (mostly notes). The titles the brightness pass draws take the rounded face then too.
 
 ## Checked for the later steps (2026-11-29)
 
@@ -339,6 +370,5 @@ forums. Nothing here was tried in a simulator or on a phone.
 
 ## Open
 
-- The first-run card's wording, once the rows exist (the user's call).
 - Matching episodes' loudness automatically would remove the nightly rebalance. Revisit after a
   week with "Soften loud moments". This is an audio change and would need its own phone pass.
