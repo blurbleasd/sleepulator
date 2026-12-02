@@ -47,7 +47,8 @@ Suites in `SleepulatorTests/` (seven files, many suites):
   `TonightShelfTests`, `QueueMoveToHeadTests`), the player rules (`NowPlayingStateTests`,
   `NightLineCopyTests`, `PlayerQueueActionTests`, `PodcastFailureStreakTests`), Settings' rules
   (`SettingsRulesTests`: the limiter choice, stereo stops, section order, the hold's spoken
-  value), a restore's engine reload (`RestoreReloadTests`: Pomodoro lengths applied, the night's
+  value), the app's switch (`SwitchDragTests`: a sideways drag sets it, a tap's wobble and a
+  scroll that began on it don't), a restore's engine reload (`RestoreReloadTests`: Pomodoro lengths applied, the night's
   timer kept, the queued writes flushed first, an undecodable queue left on disk, the played list
   held to the backup's limits), and three suites
   on a real `AVPlayer` in the simulator: `PodcastPlayerRebuildTests` (dead-pipeline rebuilds),
@@ -1165,6 +1166,51 @@ switcher-less Home. A Debug build installed over the last one, not from Xcode's 
    and no Pomodoro or its Live Activity running. Force-quit and open again: ✅ the same sounds.
 4. **Nothing else reaches Focus.** Lock-screen controls, the Resume widget, the Siri shortcuts
    and a restore from a backup made in Focus: ✅ each leaves the app in Sleep.
+
+### AC. The brightness pass: titles, the app's switch, the show page at night (added 2026-12-01, simulator-checked only)
+Nothing the app draws should be brighter than its own cream text (`docs/designs/BRIGHTNESS-PASS.md`).
+The app now draws every title in the mode's text colour and every switch itself
+(`PaletteSwitchStyle`); in Sleep a show's page dims its artwork and uses the ember button; the
+leftover plain whites are palette colours. Measured on the iOS 26.5 simulator on 2026-12-01 (grey
+levels, 0 to 255; the cream text is 229): a switch's knob went from 255 to 218 when on and 149 when
+off, a show page's artwork from 255 to 202, the titles from 255 to 229 or under, and a show page's
+average from 35.8 to 32.8. Still white, because the system draws them: the status bar, idle tab
+icons, the back button, the search field's glyph. None of this was looked at on a phone, and the
+simulator ran iOS 26.5 while the phone runs iOS 27: step 2 is the one most likely to differ.
+Sleep mode, lights off, eyes adjusted, brightness as at night.
+
+1. **On and off in the dark.** Settings. ✅ An on switch (cream knob at the right, copper track) and
+   an off switch (dim knob at the left, dim track) are easy to tell apart at arm's length, by place
+   and by colour. ✅ No knob is brighter than the row titles beside it. Turn "Play the next episode
+   automatically" off: ✅ "Don't start the next episode during a sleep timer" is dimmer than an off
+   switch and doesn't move when tapped.
+2. **Titles without glare.** ✅ "Settings" and "Podcasts" are cream, once each, where the white
+   ones were: nothing on either page sits higher or lower than before. Scroll Settings: ✅ the
+   large title slides under the bar and a small cream "Settings" fades in at the top; scroll back
+   and ✅ the small one goes as the large one returns, never both at once and never neither for
+   long. On Podcasts ✅ the search field sits under the title as before, and scrolling tucks it
+   away first. Open a show, Backup & support, Recent nights, Reports from iOS, Add Podcast (the
+   plus) and Import Shows: ✅ each small title is cream and centred.
+3. **The switch behaves like the system's.** ✅ A tap on the switch flips it, with a light tap of
+   haptics; a tap on the words beside it does nothing. ✅ A drag to the right turns it on and to
+   the left off; a drag toward the side it is already on leaves it. ✅ Start a scroll with the
+   thumb on a switch: the list scrolls and the switch stays. In Build mix, ✅ Pink and Binaural
+   start and stop their sound on one tap, once (no double start, no flicker back).
+4. **The show page at night.** Open a show with artwork. ✅ The header art and the episode
+   thumbnails are dimmer but still recognisable. ✅ "Resume" (or "Play Latest") is a dim amber
+   outline with cream words, not a solid amber slab, and it still plays. ✅ The amber "Runs past
+   your night" line and the small progress marks are as before. In Focus ✅ the page is as it
+   was: full-strength art and the solid blue button. ✅ Add Podcast looks as it did.
+5. **Large text.** Settings ▸ Accessibility ▸ Display & Text Size ▸ Larger Text, the largest size.
+   ✅ No switch is clipped or sits over its words in Settings; in Build mix the switch drops under
+   its title, as before. ✅ No title is cut off by the bar (they stop growing before it would).
+6. **VoiceOver and Voice Control.** VoiceOver on, in Settings: ✅ each switch reads its title, that
+   it is a switch, and on or off, with its note as the hint, as before; the disabled one says why.
+   ✅ A double tap flips it. In Build mix ✅ the layer switches read "Pink" and "Binaural". ✅ A
+   page's title is read once, as a heading. Voice Control: ✅ "Tap Shuffle the queue" flips it.
+7. **Breathing and the veil.** With "Start with a minute of breathing" on, press Play: ✅
+   "Breathe", the countdown and "Start now" are cream, not white. Leave a playing Sleep session
+   untouched for a minute: ✅ the veil's caption is a dim cream.
 
 ---
 

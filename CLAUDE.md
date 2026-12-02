@@ -36,7 +36,8 @@ code a rule protects. If the two disagree, this file wins.
   - Pure, unit-tested rules: `SessionGuards`, `HomeScreensaverPolicy`, `MorningReadback`
     (`Views/Home/`); `NowPlayingState`, `PlayerClock`, `NightLineCopy`
     (`Views/NowPlayingState.swift`); `LimiterChoice`, `StereoWidth`, `SettingsOrder`
-    (`Views/SettingsRules.swift`); `RateRowRule`, `FeedbackMessage` (`Views/TipJar.swift`);
+    (`Views/SettingsRules.swift`); `SwitchDrag` (`Views/Components.swift`); `RateRowRule`,
+    `FeedbackMessage` (`Views/TipJar.swift`);
     `RecentNights` (`Views/RecentNightsView.swift`); `LogRetention` (`Services/LogFile.swift`);
     `Models/PodcastText.swift`, `Models/TonightShelf.swift`.
   - Also: `Views/TonightShelfView.swift` (Podcasts' Tonight shelf), `Views/BackupSupportView.swift`
@@ -271,6 +272,17 @@ code a rule protects. If the two disagree, this file wins.
 - **Mode palette everywhere.** Views use `Palette(focusMode:)`, so Focus is cool on every tab. A
   view that doesn't otherwise show engine state reads `@AppStorage("focusMode")` (AudioEngine
   writes it) instead of observing `audio`. `Palette(bedtime:)` is legacy (Sleep amber only).
+- **Nothing the app draws is brighter than the mode's text** (the 2 a.m. rule; Sleep's cream
+  measures 229 of 255 on a simulator screenshot). No plain `.white` outside the scene and shader
+  files: use `pal.text` at the strength wanted.
+  - A page sets its title with `barTitle(_:pal:)` (pushed pages and sheets) or
+    `largeBarTitle(_:pal:)` (Podcasts, Settings), never a bare `navigationTitle`: both set
+    `navigationTitle` themselves and draw the words in the bar's own slots. The large one needs
+    iOS 26 (earlier systems keep a white large title). Its small copy stays clear until the
+    scroll offset passes the top inset: the title slot's view shows the whole time.
+  - Still the system's, and white: the status bar clock, idle tab icons (they can't be tinted on
+    iOS 26 and later, so don't try), the back button and other glass buttons, the search field's
+    glyph, alerts and the keyboard.
 - **Mini-player clearance is measured, not guessed.** ContentView hands each tab `\.miniPlayerTop`
   (nil on Sleep Home unless an episode is loaded); a screen that ends at the bottom edge (a tab
   root, a pushed show page) applies `.miniPlayerClearance()`; Home computes its own
@@ -311,12 +323,18 @@ code a rule protects. If the two disagree, this file wins.
 - **One way to close, one switch tint.** Every sheet closes by a swipe or an xmark at the top right
   (`SheetCloseButton`; `SheetCloseToolbarItem` in a sheet with a nav bar, on the left only where the
   bar's right holds a commit, Import Shows). No Done / Cancel / Close words: a "Done" promised the
-  timer sheet kept a pick that only its commit keeps. Every switch tints `pal.controlTint`. A status
+  timer sheet kept a pick that only its commit keeps. Every switch is the app's own
+  (`PaletteSwitchStyle`: `.toggleStyle(.palette(pal))` on a list, `showsLabel: false` for a switch
+  with no words beside it), drawn with `pal.controlTint` when on; never a system switch style or a
+  bare `.tint`. It hands assistive tech a standard switch (`accessibilityRepresentation`), so
+  `app.switches` and a caller's label, hint and value work as they did; only its drawn part takes
+  a tap, and a sideways drag sets it (`SwitchDrag`). A status
   that can't be tapped (the sounds under the orb, `LayerPills`) is a dim line, never a capsule.
   Night menus may keep a red Delete (long-press, swipe); night confirms may not.
-- **Podcasts is split by depth.** The library and its Tonight shelf follow the 2am rules (artwork
-  dimmed to 0.78 in Sleep, `EmberButtonStyle`, no solid accent slabs); a show's page and the Add
-  sheet are the brighter surfaces. Tint swipe actions `pal.actionFill`, never `pal.accent`. The
+- **Podcasts is split by depth.** The library, its Tonight shelf and, in Sleep, a show's page
+  follow the 2am rules (artwork at `pal.artOpacity`, 0.78 in Sleep; `EmberButtonStyle`; no solid
+  accent slabs). The Add sheet is the brighter surface, and in Focus a show's page keeps its
+  solid "Resume" / "Play Latest". Tint swipe actions `pal.actionFill`, never `pal.accent`. The
   Sleep Now Playing sheet: 150 pt desaturated art under a scrim, a `VolumeBar` scrubber, dim notes,
   never amber; its play button and the mini-player's are the orb's dark `PlayerDiscButton`.
 - **Manual podcast starts cancel the ambient tail** (`AudioEngine.cancelTailForManualStart`): the

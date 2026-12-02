@@ -1,7 +1,9 @@
 # The brightness pass
 
-**Status:** design brief, confirmed by the user on 2026-11-30. Nothing is built. It touches no audio
-and doesn't depend on Tonight, so it can ride with any install; the plan has it after the glance.
+**Status:** design brief, confirmed by the user on 2026-11-30. Built on 2026-12-01 on the branch
+`claude/brightness-pass-120b61` (local commits, checked in the simulator only): see "As built" at
+the end. The night check on the phone is `TESTING.md` §AC. It touches no audio and doesn't depend
+on Tonight, so it can ride with any install; the plan has it after the glance.
 **Source:** the whole-app critique of 2026-11-29, third priority issue: system chrome outshines the
 palette. Product record: `PRODUCT.md`. What iOS allows was checked on 2026-11-29: see "Checked for
 the later steps" in `docs/designs/TONIGHT-ROWS-AND-SHEET.md`.
@@ -134,3 +136,27 @@ From `CLAUDE.md`.
 - Type sizes and typefaces.
 - The Add sheet.
 - Titles on systems before iOS 26.
+
+## As built (2026-12-01)
+
+Where the build differs from the text above, and what the simulator showed (iOS 26.5; the phone
+runs iOS 27).
+
+- **Measured** (grey levels, 0 to 255; the cream text reads 229 on this run, not 228). A switch's
+  knob: 255 before, 218 on and 149 off now. A show page's artwork: 255 to 202. Titles: 255 to 229
+  or under. Whole-screen averages: a show's page 35.8 to 32.8, Settings 29.3 to 28.2, Podcasts
+  21.4 to 21.3. Nothing the app draws is above 229.
+- **Also white, and the system's:** the search field's glyph and the back button's chevron. They
+  aren't in "What stays white" above.
+- **The collapsed title is cream too.** The brief only names the large-title slot. Left at that,
+  "Settings" and "Podcasts" turned white again once scrolled into the bar, so each also draws its
+  small title. The title slot's view shows the whole time, so it stays clear until the large title
+  is under the bar.
+- **One modifier owns the words.** `barTitle` and `largeBarTitle` set `navigationTitle` themselves,
+  so a page states its title once. The brief had each page keep its own `navigationTitle` line.
+- **The switch takes a sideways drag** as well as a tap, as the system's does. A scroll that
+  starts on a switch still scrolls the list.
+- **Backup & support has no switch today.** The code map lists one. The style is set on its list
+  all the same.
+- **The Add sheet's title is cream** (it is in the list of small titles). The rest of the sheet is
+  unchanged.
