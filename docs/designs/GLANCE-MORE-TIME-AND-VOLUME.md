@@ -78,6 +78,9 @@ It doesn't change the length the ring remembers.
 
 ## Look
 
+- Colour follows the rule the user adopted on 2026-12-01 (amber means on, never merely tappable):
+  the ember arc and the faders' filled parts are the only amber; "+15 min" and "15 more min" are
+  outlined and lettered in the dim text colour.
 - Everything is dim on true black. The starting point: labels and the button's text at the
   time-left line's level, the button as a hairline outline with no fill, the faders' tracks and
   thumbs dimmer than in the Tonight sheet. The real levels are set on the phone in a dark room.

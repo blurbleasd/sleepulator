@@ -64,6 +64,9 @@ Third round (2026-12-01):
     allowed for explanatory notes; nothing at 11 or 12 pt.
 16. The first-run card reads "This is tonight" (words below).
 17. The ring's look: tick marks with an ember arc (see "The ring").
+18. Colour: amber means on. It marks what is playing, switched on, chosen, running or needing
+    attention, and never marks something as merely tappable (see "Layout rules"). The hue itself
+    stays; red and a plum-and-rose palette were looked at and passed over.
 
 From a generated picture of the new Home the same day, stated to the user and not objected to: the
 rows sit lower, just above the tab bar; the corner mode button is as quiet as a sheet's close mark.
@@ -278,6 +281,16 @@ who used the app before the ring.
   one place and not at each call.
 - Large text: each row stacks its label over its value. If the screen runs out of room, the ring
   shrinks first and then the rows scroll. Don't cap the text size to make it fit.
+- Colour: amber means on, never merely tappable. Everything built here follows it.
+  - Amber and its tints (the ember tint, copper) mark state: the ring's arc and the ember; the play
+    or pause glyph on the orb and the player's disc; the now-playing mark; a switch that is on and
+    a fader's filled part; the chosen chip, the current page in the header and the current tab;
+    the unplayed dot; a warning such as "Runs past your night".
+  - One exception: the single commit of a sheet, page or card keeps the ember tint ("Start timer",
+    "Resume", "Got it"). One per surface.
+  - Everything that is only tappable is cream or dim, and its shape says it can be pressed: text
+    actions ("Add sound", "Save", "Browse podcasts", "+15 min"), glyph buttons (skip, "…", "+", the
+    close mark, the corner mode button), chevrons and the rows' values.
 - Nothing brighter than the palette's cream text. No solid amber slabs. Every switch uses
   `pal.controlTint`.
 - The page control in the header is the app's own (built like `ModeSwitcher`), not the system
@@ -378,6 +391,10 @@ From `CLAUDE.md`; none of them change here.
   iOS 26.1 and later only (see below).
 - Focus's screens.
 - The wording drift found by the critique, beyond the time-left phrase above.
+- The colour rule (decision 18) across the rest of the app: a sweep of its own. Today the accent is
+  used 111 times in the app's screens, 33 of them as a text colour, for everything from "playing"
+  to "you can tap this" (most in the library, the player and the show page). Focus follows the same
+  rule with its own accent when it is next worked on.
 - The type rules (decisions 14 and 15) across the rest of the app: a small sweep of its own. The
   two faces are mixed within files today (the timer sheet is 3 rounded of 10 font calls; Settings
   and the mini-player have none), and 63 places use text under 15 pt: 11 at 11 pt (the

@@ -65,6 +65,9 @@ is installed, locked and playing until morning. No account and no app-owned serv
 - Name: Sleepulator.
 - Voice: plain words that say what will happen ("Fades out over the last 10 min, then stops.",
   "Runs past your 30-min night"). No jargon where a plain word exists.
+- Colour: the warm amber family stays. Amber means on (playing, switched on, chosen, running or
+  needing attention); it never marks something as merely tappable.
+- Type: everything the app draws uses the rounded face.
 - The 2 a.m. rule is binding on every night surface: nothing brighter than the palette's cream text,
   no solid accent slabs, no red in night confirms.
 
