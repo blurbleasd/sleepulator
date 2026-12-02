@@ -344,17 +344,21 @@ enum SwitchDrag {
 }
 
 /// The system switch's own footprint, so no row changes height and the switch sits where it did:
-/// 63 × 28 with a pill knob from iOS 26, 51 × 31 with a round one before.
+/// 63 × 28 with a 37 × 24 pill knob from iOS 26 (measured off an iOS 26.5 simulator screenshot),
+/// 51 × 31 with a round one before.
 private struct SwitchMetrics {
     let width: CGFloat
     let height: CGFloat
     let knobWidth: CGFloat
+    /// How far the system's switch sits past a list row's trailing edge. Matching it keeps each
+    /// row's words wrapping where they did.
+    let rowOutset: CGFloat
     /// The gap between the knob and the track's edge.
     let inset: CGFloat = 2
 
     static var current: SwitchMetrics {
-        if #available(iOS 26, *) { return SwitchMetrics(width: 63, height: 28, knobWidth: 38) }
-        return SwitchMetrics(width: 51, height: 31, knobWidth: 27)
+        if #available(iOS 26, *) { return SwitchMetrics(width: 63, height: 28, knobWidth: 37, rowOutset: 2) }
+        return SwitchMetrics(width: 51, height: 31, knobWidth: 27, rowOutset: 0)
     }
 }
 
@@ -400,9 +404,9 @@ private struct PaletteSwitch: View {
         Group {
             if showsLabel {
                 // The system's row: words leading, the switch trailing, centred on them.
-                HStack(spacing: UI.md) {
+                HStack(spacing: UI.sm) {
                     configuration.label.frame(maxWidth: .infinity, alignment: .leading)
-                    control
+                    control.padding(.trailing, -SwitchMetrics.current.rowOutset)
                 }
             } else {
                 control
@@ -607,18 +611,57 @@ extension View {
             }
     }
 
-    /// A tab root's large title ("Podcasts", "Settings") in the mode's text colour, from iOS 26:
-    /// the large-title slot while the title sits out of line, the title slot once it has
-    /// collapsed into the bar. Earlier systems have no large-title slot and keep their white
-    /// title. It stays on `.large` (`.inlineLarge` with a custom large title is reported to lose
-    /// the collapsed title on iOS 26.5) and keeps `navigationTitle`, which the slot needs.
-    @ViewBuilder func largeBarTitle(_ title: String, pal: Palette) -> some View {
-        let page = navigationTitle(title).navigationBarTitleDisplayMode(.large)
+    /// A tab root's large title ("Podcasts", "Settings") in the mode's text colour (`LargeBarTitle`).
+    func largeBarTitle(_ title: String, pal: Palette) -> some View {
+        modifier(LargeBarTitle(title: title, pal: pal))
+    }
+}
+
+/// The large title of a tab root, in the mode's text colour, from iOS 26. The system's is plain
+/// white. The app's own words go in the bar's two slots: the large-title slot while the title sits
+/// out of line, and the title slot once it has collapsed into the bar. Earlier systems have no
+/// large-title slot and keep their white title.
+///
+/// The title slot's view shows the whole time (it is the bar's title view), so it stays clear
+/// until the large title is under the bar. The cue is the scroll view itself: while the large
+/// title collapses, the top inset shrinks in step with the offset, and the offset passes the
+/// inset only once the collapse is done (seen on an iOS 26.5 simulator, 2026-12-01).
+///
+/// It stays on `.large` (`.inlineLarge` with a custom large title is reported to lose the
+/// collapsed title on iOS 26.5) and keeps `navigationTitle`, which the slot needs and which
+/// VoiceOver and the tab's back button read.
+private struct LargeBarTitle: ViewModifier {
+    let title: String
+    let pal: Palette
+    /// The large title has scrolled under the bar.
+    @State private var collapsed = false
+
+    /// What the system's large-title area is taller by than a line of large-title text. Without
+    /// it the title and the whole page under it sat 11.5 pt higher than they did.
+    private static let topRoom: CGFloat = 11.5
+
+    func body(content: Content) -> some View {
+        let page = content.navigationTitle(title).navigationBarTitleDisplayMode(.large)
         if #available(iOS 26, *) {
-            page.toolbar {
-                ToolbarItem(placement: .largeTitle) { BarTitleText(title: title, pal: pal, large: true) }
-                ToolbarItem(placement: .title) { BarTitleText(title: title, pal: pal) }
-            }
+            page
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    geometry.contentOffset.y + geometry.contentInsets.top > 1
+                } action: { _, isCollapsed in
+                    collapsed = isCollapsed
+                }
+                .toolbar {
+                    ToolbarItem(placement: .largeTitle) {
+                        BarTitleText(title: title, pal: pal, large: true)
+                            .padding(.top, Self.topRoom)
+                    }
+                    ToolbarItem(placement: .title) {
+                        BarTitleText(title: title, pal: pal)
+                            .opacity(collapsed ? 1 : 0)
+                            .animation(.easeOut(duration: 0.18), value: collapsed)
+                            // One title for VoiceOver at a time: the large one until it collapses.
+                            .accessibilityHidden(!collapsed)
+                    }
+                }
         } else {
             page
         }
