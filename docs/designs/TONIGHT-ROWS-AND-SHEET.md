@@ -206,6 +206,10 @@ It is the player and the place to choose tonight's episode.
   skip and play, and the undo for long scrubs and queue removals. Its own volume fader is gone
   (it's pinned below). At half height it is the compact player (small artwork, title, scrubber,
   transport). At full height it adds the 150 pt artwork.
+- **The transport is its own row** under the scrubber: back 15, the play disc, forward 15, at
+  today's size and spacing, with the disc the app already uses. It is never squeezed beside the
+  title. A generated picture put three small controls side by side there, which invites a wrong
+  tap in the dark.
 - **Choosing**, under the player, in this order:
   1. *Carry on* (only when last night's episode isn't the one loaded): Resume and "Back 5 min",
      from the same rule as the Podcasts tab's Tonight shelf.
@@ -213,6 +217,9 @@ It is the player and the place to choose tonight's episode.
   3. *Recent from the show*: its latest five episodes, with "All episodes" opening the show's page
      in the Podcasts tab.
   4. "Browse podcasts", which closes the sheet and opens the Podcasts tab.
+- "Carry on" is two wide buttons side by side, Resume and "Back 5 min". Rows under "Up next" and
+  "Recent" are one line each: the unplayed dot, the title and the length, with played episodes dim
+  as in the library. "Up next" rows keep today's reorder and remove.
 - With nothing loaded, the choosing list is the page: Carry on and Next first. With an empty
   library it says "Add a podcast".
 - Tapping an episode in these lists plays it now. When that replaces an episode that was playing,
@@ -420,11 +427,19 @@ their fonts, brightness and stray details are not the design.
   selected segment in the header, the faders' labels above their tracks, the "Deep / Mid / High"
   control under Brown (the image model invented it; the sound chips go there), the wide Sleep/Focus
   switch, the bright cream ring.
+- `reference/tonight-listening-comp.jpg`: the Listening page at full height. Use it for the order
+  (player, Carry on, Up next, Recent, Browse) and the one-line rows. Not to copy: the three small
+  transport controls beside the title, "Carry on" showing while its own episode plays, the faders'
+  labels above their tracks.
 - `reference/ring-variations.jpg`: nine ring treatments. The chosen look takes the ticks of
   "Hairline with ticks" and the arc of "Ember Brightening". Not to copy: the full-cream rings and
   the glow, which the image model added against the prompt.
 
 ## Open
 
+- Whether the full-height player keeps its 150 pt artwork. A generated picture of the page without
+  it showed the player, the queue and five recent episodes on one screen; with it, the list the
+  user picks from every night starts lower. Recommendation: drop it and keep the small artwork at
+  both heights. It changes a surface the user has today, so it is theirs to decide.
 - Matching episodes' loudness automatically would remove the nightly rebalance. Revisit after a
   week with "Soften loud moments". This is an audio change and would need its own phone pass.
