@@ -63,6 +63,10 @@ Third round (2026-12-01):
 15. Smallest text on night screens: 15 pt for anything acted on or checked at a glance; 13 pt
     allowed for explanatory notes; nothing at 11 or 12 pt.
 16. The first-run card reads "This is tonight" (words below).
+17. The ring's look: tick marks with an ember arc (see "The ring").
+
+From a generated picture of the new Home the same day, stated to the user and not objected to: the
+rows sit lower, just above the tab bar; the corner mode button is as quiet as a sheet's close mark.
 
 Stated to the user and not objected to:
 
@@ -105,21 +109,47 @@ Stated to the user and not objected to:
 ```
 
 - The ring and orb stay as the centre. The ring stays the direct way to set the length, with a
-  stronger track and a larger handle.
+  new look: tick marks and an ember arc (see "The ring" below).
 - Three rows sit under them, above the tab bar, in thumb reach: **Sounds**, **Listening**,
   **Ends**. Each is a full-width tap target (48 pt or more) with a dim label and its value in
-  cream, separated by hairlines. Plain rows: no glass cards, no capsules.
+  cream, separated by hairlines. Plain rows: no glass cards, no capsules. They are anchored to the
+  bottom, about 24 pt above the tab bar, so the space between the ring and the rows is what's left
+  over: at least 100 pt on a standard phone, for the morning line and the cards.
 - The rows replace: the "Build mix" button, the night line ("Resume · Brown · All night ›"), the
   layer line, the orb's long-press menu, and the mini-player on Sleep Home.
 - The morning line keeps its rule (at rest, mornings only) and sits between the ring and the rows.
   The first-run card and the tip card use the same band.
 - The Sleep/Focus switch becomes a small moon button in the top-left corner (44 pt target). It
+  is as quiet as a sheet's close mark: a dim glyph on a faint disc, with no amber fill. It
   opens a two-item menu, Sleep and Focus, with the current one marked: a lone moon doesn't say
   whether it means "you're in Sleep" or "go to Sleep". Choosing the other mode keeps today's
   confirm when a session is live. Focus Home shows the same corner button and is otherwise
   unchanged.
 - While playing, the rows stay as the status and fade with the rest of Home after 3 seconds, as
   the controls do today.
+
+### The ring
+
+Chosen by the user on 2026-12-01 from a sheet of nine generated variations: the tick marks of one
+and the ember arc of another, with no glow. Sleep's ring only; Focus's ring is unchanged.
+
+- **Track:** a dim hairline all the way round, clearly visible where today's is nearly not (it
+  reads about 30 on a sky of about 13), and still dimmer than the dim text.
+- **Ticks:** one every 15 minutes, eight around the two-hour dial, a little longer at 12 o'clock
+  and at each half hour. Just inside the track, pointing at the centre, clear of the orb's disc, in
+  the track's colour. No numbers: while dragging, the centre already shows the minutes.
+- **Arc:** amber, clockwise from 12 o'clock to the handle: the length set at rest, the time left
+  while playing. Its leading end is a little brighter, the ember. No blur and no bloom beyond what
+  the glance's ember already has; the two are drawn by the same code, so the ring on Home and the
+  ember on the black screen are one object.
+- **Handle:** a cream dot with the amber rim, 20 to 22 pt (14 pt today), with at least today's
+  grab area. Dim when the ring is locked.
+- **All night:** no arc; the handle rests at 12 o'clock and the ticks show, which is what says
+  "this can be set".
+- The ticks' places are a pure rule beside the ring's other geometry, unit-tested.
+- How strong the track and ticks are is settled on the phone in a dark room. If ticks and a track
+  together are too much there, the fallback is a dotted track: one dot every five minutes, with no
+  line.
 
 ### The Tonight sheet
 
@@ -258,7 +288,7 @@ phone changes one thing at a time. Step 1 is installed and lived with before ste
 - Sleep Home no longer shows the mini-player (the Listening row replaces it). Focus Home and the
   other tabs keep it.
 - Backdrop moves to Settings ▸ Display; the Breathing exercise moves to Settings ▸ Sleep.
-- The ring's stronger track and handle.
+- The ring's new look: the track, the ticks, the ember arc and the larger handle.
 - The first-run card's new words; the "sleep timer moved" note goes.
 - "+15m" on Home (`BumpTimerButton`) stays until the glance has its own "+15m", so the
   last-two-minutes rescue is never missing in between.
@@ -283,6 +313,7 @@ phone changes one thing at a time. Step 1 is installed and lived with before ste
 | `NowPlayingSheet`, `ContentView.showNowPlaying` (step 2) | The Listening page; the sheet's presentation moves to `ContentView`. Update `mayDim(onBedsideScreen:)`, `SessionGuards.veilTimeout` (`.closeNowPlaying`), `HomeView.nowPlayingPresented` and `presentingFromHome`. |
 | `NowPlayingSheet`'s `.sheet` for timer options (step 2) | Removed; `PlayerNightLine` jumps to the Ends page. |
 | `TonightShelf.plan` and `TonightShelfView`'s rows (step 2) | Reused for "Carry on" on the Listening page. "Recent from the show" needs a small pure rule of its own (newest five, unit-tested). |
+| `NightRing`'s drawing (`Home/NightRing.swift`: track, arc, 14 pt handle), `NightEmber` (the glance's arc), `NightRingMath` | The ring's new look. The arc is one shape used by both the ring and `NightEmber`; the tick angles are a pure rule in `NightRingMath` (eight, from `dialMinutes` 120), unit-tested. |
 | `NightLine.timerText`, `VeilGlance`'s text | One pure rule for the three rows' words (new, in `Views/Home/`, unit-tested), read by the rows, the glance and the player. |
 
 ## Rules that must still hold
@@ -367,6 +398,18 @@ forums. Nothing here was tried in a simulator or on a phone.
   app's to set.
 - To look at in the simulator when it is built: the accessory while the tab bar is hidden, whether
   lists still need the measured clearance, and how it looks with nothing loaded.
+
+## Reference images
+
+Generated on 2026-12-01 from a prompt and a simulator screenshot. They show layout and shape only:
+their fonts, brightness and stray details are not the design.
+
+- `reference/tonight-home-comp.jpg`: the new Home. Use it for how the three rows sit under the
+  orb. Not to copy: the rows' height on the screen (they go lower, see Home), the moon button's
+  amber fill, the "Sleep" tab label, the ring (it has no ticks).
+- `reference/ring-variations.jpg`: nine ring treatments. The chosen look takes the ticks of
+  "Hairline with ticks" and the arc of "Ember Brightening". Not to copy: the full-cream rings and
+  the glow, which the image model added against the prompt.
 
 ## Open
 
