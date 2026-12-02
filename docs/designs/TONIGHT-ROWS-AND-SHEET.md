@@ -177,6 +177,12 @@ and the ember arc of another, with no glow. Sleep's ring only; Focus's ring is u
 - Two labelled faders are pinned at the bottom of every page: "Podcast volume" (only with an
   episode loaded) above "Overall volume" (today's unlabelled master fader, with its mute button).
   These are the two the user moves most nights, so they sit in thumb reach whichever page is open.
+  Each is one line, its label at the left and its track at the right, 44 pt tall, so the pair takes
+  under 100 pt of the sheet. (Stacked with the label above the track, as a generated picture drew
+  them, they took about 150 pt.) At large text sizes the label goes above the track.
+- The header and the pinned faders hold still, and the page scrolls between them. The Sounds page
+  does not fit the half-height sheet once a sound row is open: at half height it shows the saved
+  mixes and the open row, and the rest is a short scroll away.
 
 ### Sounds page
 
@@ -267,8 +273,10 @@ who used the app before the ring.
   shrinks first and then the rows scroll. Don't cap the text size to make it fit.
 - Nothing brighter than the palette's cream text. No solid amber slabs. Every switch uses
   `pal.controlTint`.
-- The page control in the header: the system segmented control if it can be kept within the
-  2 a.m. rule, otherwise the app's own (built like `ModeSwitcher`). Labels 15 pt or more.
+- The page control in the header is the app's own (built like `ModeSwitcher`), not the system
+  segmented control. The system's selected segment is a light slab, which a generated picture of
+  the Sounds page showed as the brightest thing in the sheet. Selected: the ember tint (a faint
+  amber fill with a hairline) and a cream label. Unselected: dim labels. Labels 15 pt or more.
 
 ## How it gets built
 
@@ -407,6 +415,11 @@ their fonts, brightness and stray details are not the design.
 - `reference/tonight-home-comp.jpg`: the new Home. Use it for how the three rows sit under the
   orb. Not to copy: the rows' height on the screen (they go lower, see Home), the moon button's
   amber fill, the "Sleep" tab label, the ring (it has no ticks).
+- `reference/tonight-sounds-comp.jpg`: the Sounds page. Use it for the order (saved mixes, sound
+  rows, the two faders) and for the orb sitting whole above the sheet. Not to copy: the cream
+  selected segment in the header, the faders' labels above their tracks, the "Deep / Mid / High"
+  control under Brown (the image model invented it; the sound chips go there), the wide Sleep/Focus
+  switch, the bright cream ring.
 - `reference/ring-variations.jpg`: nine ring treatments. The chosen look takes the ticks of
   "Hairline with ticks" and the arc of "Ember Brightening". Not to copy: the full-cream rings and
   the glow, which the image model added against the prompt.
