@@ -14,12 +14,55 @@ enum NightEmberMath {
     }
 }
 
+/// The ember arc: amber clockwise from 12 o'clock to `fraction` of the dial, its leading end a
+/// little brighter (the ember) with a soft dot at the tip. One drawing for the night ring on Home
+/// and the ember on the veil's black screen, so the two are one object at two strengths. Draws
+/// nothing at 0 (All night has no arc).
+struct EmberArc: View {
+    let fraction: Double
+    let color: Color
+    /// The arc's strength, and the ember's (its leading end and the dot).
+    let arcOpacity: Double
+    let emberOpacity: Double
+    var size: CGFloat = NightRing.ringSize
+    var line: CGFloat = NightRing.line
+
+    /// How much of the dial the brighter leading end covers (about four minutes).
+    static let emberSpan = 0.035
+    static let dotSize: CGFloat = 6
+
+    var body: some View {
+        let f = max(0, min(1, fraction))
+        let theta = f * 2 * .pi
+        let radius = (size - line) / 2
+        let style = StrokeStyle(lineWidth: line, lineCap: .round)
+        ZStack {
+            if f > 0 {
+                Circle()
+                    .trim(from: 0, to: CGFloat(f))
+                    .stroke(color.opacity(arcOpacity), style: style)
+                    .rotationEffect(.degrees(-90))
+                Circle()
+                    .trim(from: CGFloat(max(0, f - Self.emberSpan)), to: CGFloat(f))
+                    .stroke(color.opacity(emberOpacity), style: style)
+                    .rotationEffect(.degrees(-90))
+                Circle()
+                    .fill(color.opacity(emberOpacity))
+                    .frame(width: Self.dotSize, height: Self.dotSize)
+                    .blur(radius: 1.5)
+                    .offset(x: radius * sin(theta), y: -radius * cos(theta))
+            }
+        }
+        .frame(width: size, height: size)
+    }
+}
+
 /// The night ring as the veil's glance shows it: the night still to run, as a faint ember arc in
 /// the ring's own place on black, so a half-open eye can read "on, about this long left" without
-/// waking the controls. ~8% amber, with a slightly brighter ember at its tip. Only over a
-/// countdown: "All night" has no time left to show. (It used to stay over the Sleep screensaver
-/// too; the screensaver is now the scene alone.) Observes the timer itself (like NightRing), so
-/// the 1 Hz countdown re-renders only this leaf.
+/// waking the controls. ~8% amber, with a slightly brighter ember at its tip (`EmberArc`, the
+/// ring's own drawing). Only over a countdown: "All night" has no time left to show. (It used to
+/// stay over the Sleep screensaver too; the screensaver is now the scene alone.) Observes the timer
+/// itself (like NightRing), so the 1 Hz countdown re-renders only this leaf.
 struct NightEmber: View {
     @ObservedObject var sleepTimer: SleepTimerService
     let pal: Palette
@@ -27,25 +70,12 @@ struct NightEmber: View {
     private var shown: Bool { sleepTimer.timerRemaining > 0 }
 
     var body: some View {
-        let frac = NightRingMath.fraction(forMinutes: sleepTimer.timerRemaining / 60)
-        let theta = frac * 2 * .pi
-        let radius = (NightRing.ringSize - NightRing.line) / 2
-        ZStack {
-            Circle()
-                .trim(from: 0, to: CGFloat(frac))
-                .stroke(pal.accent.opacity(0.08), style: StrokeStyle(lineWidth: NightRing.line, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .frame(width: NightRing.ringSize, height: NightRing.ringSize)
-            Circle()
-                .fill(pal.accent.opacity(0.16))
-                .frame(width: 6, height: 6)
-                .blur(radius: 1.5)
-                .offset(x: radius * sin(theta), y: -radius * cos(theta))
-        }
-        .offset(NightEmberMath.drift(at: Date().timeIntervalSinceReferenceDate))
-        .opacity(shown ? 1 : 0)
-        .animation(.easeInOut(duration: 0.9), value: shown)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        EmberArc(fraction: NightRingMath.fraction(forMinutes: sleepTimer.timerRemaining / 60),
+                 color: pal.accent, arcOpacity: 0.08, emberOpacity: 0.16)
+            .offset(NightEmberMath.drift(at: Date().timeIntervalSinceReferenceDate))
+            .opacity(shown ? 1 : 0)
+            .animation(.easeInOut(duration: 0.9), value: shown)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
