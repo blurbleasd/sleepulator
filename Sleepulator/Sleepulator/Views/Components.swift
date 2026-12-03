@@ -96,13 +96,16 @@ struct CachedAsyncImage: View {
 /// bottom-falls-to-shadow gradient hairline, a true-black drop shadow, and — for warm (Sleep)
 /// palettes only — a barely-there warm wash so the cool system material stops fighting the dusk.
 /// Pass `pal` from sound-carrying surfaces; the no-arg form stays neutral (Settings, utilities).
-/// The bedtime true-OLED path is untouched: flat 4% white, no shadow, pixels stay off.
+/// The bedtime true-OLED path is flat: 4% of the text colour, no shadow, pixels stay off. No plain
+/// white anywhere: the hairlines and the bedtime fill take the mode's text colour.
 struct GlassPanel: ViewModifier {
     var pal: Palette? = nil
     @AppStorage("bedtimeMode") private var bedtimeMode = false
+    /// The mode, for a panel given no palette (AudioEngine writes the key).
+    @AppStorage("focusMode") private var focusMode = false
 
-    /// The hairline that catches the implied overhead light — palette text for warmth, else white.
-    private var edge: Color { pal?.text ?? .white }
+    /// The hairline that catches the implied overhead light: the mode's text colour, never white.
+    private var edge: Color { (pal ?? Palette(focusMode: focusMode)).text }
 
     func body(content: Content) -> some View {
         content
@@ -110,7 +113,7 @@ struct GlassPanel: ViewModifier {
             .padding(.vertical, UI.md)
             .background {
                 if bedtimeMode {
-                    Color.white.opacity(0.04)
+                    edge.opacity(0.04)
                 } else {
                     ZStack {
                         // ultraThin (vs regular) reads as a lighter, less "boxy" card.
@@ -128,13 +131,13 @@ struct GlassPanel: ViewModifier {
             .overlay(
                 RoundedRectangle(cornerRadius: UI.cardRadius, style: .continuous)
                     .strokeBorder(
-                        // Bedtime keeps the original dim white hairline — the warm cream gradient
-                        // would emit ~3× more light on the top rim of every panel, defeating the
-                        // pixels-off OLED intent of the bedtime path.
+                        // Bedtime keeps a flat, thinner hairline — the top-lit gradient would
+                        // emit more light on the top rim of every panel, defeating the pixels-off
+                        // OLED intent of the bedtime path.
                         bedtimeMode
-                            ? LinearGradient(colors: [.white.opacity(0.10), .white.opacity(0.10)],
+                            ? LinearGradient(colors: [edge.opacity(0.10), edge.opacity(0.10)],
                                              startPoint: .top, endPoint: .bottom)
-                            : LinearGradient(colors: [edge.opacity(0.16), .white.opacity(0.02)],
+                            : LinearGradient(colors: [edge.opacity(0.16), edge.opacity(0.02)],
                                              startPoint: .top, endPoint: .bottom),
                         lineWidth: bedtimeMode ? 0.5 : 1)
             )
@@ -324,6 +327,153 @@ struct VolumeBar: View {
     }
 }
 
+// MARK: - PaletteSwitch (the app's own switch)
+
+/// Where a sideways drag across the switch leaves it. Pure, so the rule is unit-tested.
+enum SwitchDrag {
+    /// A shorter drag is a tap's wobble.
+    static let minimum: CGFloat = 12
+
+    /// On for a drag toward the on side, off for one away from it, nil for a drag that isn't
+    /// clearly sideways: a scroll that began on the switch must not flip it.
+    static func target(_ translation: CGSize, rightToLeft: Bool = false) -> Bool? {
+        let dx = translation.width, dy = translation.height
+        guard abs(dx) >= minimum, abs(dx) > 2 * abs(dy) else { return nil }
+        return (dx > 0) != rightToLeft
+    }
+}
+
+/// The system switch's own footprint, so no row changes height and the switch sits where it did:
+/// 63 × 28 with a 37 × 24 pill knob from iOS 26 (measured off an iOS 26.5 simulator screenshot),
+/// 51 × 31 with a round one before.
+private struct SwitchMetrics {
+    let width: CGFloat
+    let height: CGFloat
+    let knobWidth: CGFloat
+    /// How far the system's switch sits past a list row's trailing edge. Matching it keeps each
+    /// row's words wrapping where they did.
+    let rowOutset: CGFloat
+    /// The gap between the knob and the track's edge.
+    let inset: CGFloat = 2
+
+    static var current: SwitchMetrics {
+        if #available(iOS 26, *) { return SwitchMetrics(width: 63, height: 28, knobWidth: 37, rowOutset: 2) }
+        return SwitchMetrics(width: 51, height: 31, knobWidth: 27, rowOutset: 0)
+    }
+}
+
+/// Every switch in the app. The system's knob is plain white (255 beside the palette's cream at
+/// 228), the brightest thing on a 2am Settings list, and SwiftUI has no setting for it, so the app
+/// draws its own, as it does its fader (`VolumeBar`). On: the knob in the mode's text colour on a
+/// `controlTint` track (copper in Sleep, the accent in Focus). Off: a dim knob on a dim track, so
+/// the two states differ by place, by track and by how bright the knob is. Disabled: dimmer still.
+/// The system switch's size, place and tap; a sideways drag sets it too (`SwitchDrag`).
+///
+/// VoiceOver, Voice Control and XCUITest get a standard switch (`accessibilityRepresentation`), so
+/// a caller's label, hint and value modifiers apply as they did to the system's.
+struct PaletteSwitchStyle: ToggleStyle {
+    let pal: Palette
+    /// False for a switch with no words beside it (the mixer's rows): only the switch, hugging it.
+    /// A custom style can't see `labelsHidden()`.
+    var showsLabel = true
+
+    func makeBody(configuration: Configuration) -> some View {
+        PaletteSwitch(configuration: configuration, pal: pal, showsLabel: showsLabel)
+    }
+}
+
+extension ToggleStyle where Self == PaletteSwitchStyle {
+    /// The app's own switch (`PaletteSwitchStyle`).
+    static func palette(_ pal: Palette, showsLabel: Bool = true) -> PaletteSwitchStyle {
+        PaletteSwitchStyle(pal: pal, showsLabel: showsLabel)
+    }
+}
+
+private struct PaletteSwitch: View {
+    let configuration: ToggleStyleConfiguration
+    let pal: Palette
+    let showsLabel: Bool
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var layoutDirection
+
+    /// The least height a thumb gets, whatever the switch's own.
+    private static let touchHeight: CGFloat = 44
+
+    var body: some View {
+        Group {
+            if showsLabel {
+                // The system's row: words leading, the switch trailing, centred on them.
+                HStack(spacing: UI.sm) {
+                    configuration.label.frame(maxWidth: .infinity, alignment: .leading)
+                    control.padding(.trailing, -SwitchMetrics.current.rowOutset)
+                }
+            } else {
+                control
+            }
+        }
+        // A real switch for assistive tech, bound to the same value. Its style is named so it
+        // doesn't pick this one up from the environment and recurse.
+        .accessibilityRepresentation {
+            Toggle(isOn: configuration.$isOn) { configuration.label }
+                .toggleStyle(.switch)
+        }
+    }
+
+    private var control: some View {
+        let m = SwitchMetrics.current
+        let on = configuration.isOn
+        // Reach past the drawn switch to a full 44 pt of height without growing the row: the
+        // padding widens the touch shape, the matching negative padding gives the layout back.
+        let reach = max(0, (Self.touchHeight - m.height) / 2)
+        return ZStack {
+            // The track: carved like the fader's channel, a darker hairline along its top edge.
+            Capsule()
+                .fill(on ? pal.controlTint : pal.text.opacity(0.16))
+                .overlay(
+                    Capsule().strokeBorder(
+                        LinearGradient(colors: [.black.opacity(0.3), .black.opacity(0)],
+                                       startPoint: .top, endPoint: .bottom),
+                        lineWidth: 1))
+            // The knob: top-lit like the fader's thumb, never brighter than the mode's text.
+            let knob = on ? pal.text : pal.dim
+            Capsule()
+                .fill(LinearGradient(colors: [knob, knob.opacity(0.86)], startPoint: .top, endPoint: .bottom))
+                .overlay(Capsule().strokeBorder(.black.opacity(0.18), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.35), radius: 1.5, y: 1)
+                .frame(width: m.knobWidth, height: m.height - 2 * m.inset)
+                .frame(maxWidth: .infinity, alignment: on ? .trailing : .leading)
+                .padding(m.inset)
+        }
+        .frame(width: m.width, height: m.height)
+        .opacity(isEnabled ? 1 : 0.4)
+        .animation(reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.28, dampingFraction: 0.82),
+                   value: on)
+        .padding(.vertical, reach)
+        .contentShape(Rectangle())
+        .onTapGesture { set(!on) }
+        // Simultaneous, so a scroll that starts on the switch still scrolls the list.
+        .simultaneousGesture(
+            DragGesture(minimumDistance: SwitchDrag.minimum)
+                .onEnded { drag in
+                    if let target = SwitchDrag.target(drag.translation,
+                                                      rightToLeft: layoutDirection == .rightToLeft),
+                       target != on {
+                        set(target)
+                    }
+                })
+        .padding(.vertical, -reach)
+    }
+
+    /// One write per touch (the mixer's bindings toggle whatever they're handed), with the light
+    /// tap the system switch gives.
+    private func set(_ on: Bool) {
+        guard isEnabled else { return }
+        configuration.isOn = on
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+}
+
 /// Segmented chip selector (noise type, binaural preset). The selected chip used to be a solid
 /// full-saturation accent fill — literally the brightest surface on the 2am screen. Inverted to an
 /// *ember*: a dim accent-tint fill, accent text, and a top-lit gradient hairline — lit from within,
@@ -424,6 +574,97 @@ struct EmberButtonStyle: ButtonStyle {
             .background { EmberCapsule(pal: pal, lit: !quiet) }
             .contentShape(Capsule())
             .opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}
+
+// MARK: - Bar titles
+
+/// A navigation bar's title, drawn by the app in the mode's text colour. The system draws its own
+/// in plain white: 255 beside the palette's cream at 228, the brightest words on a night page
+/// (the 2026-11-29 critique measured them).
+private struct BarTitleText: View {
+    let title: String
+    let pal: Palette
+    var large = false
+
+    var body: some View {
+        Text(title)
+            .font(large ? .largeTitle.bold() : .headline)
+            .foregroundStyle(pal.text)
+            .lineLimit(1)
+            .frame(maxWidth: large ? .infinity : nil, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
+            // The bar doesn't grow with the text size, so the title stops where it still fits.
+            .dynamicTypeSize(...(large ? DynamicTypeSize.accessibility1 : DynamicTypeSize.xxxLarge))
+    }
+}
+
+extension View {
+    /// The inline title of a pushed page or a sheet, in the mode's text colour. It sets the
+    /// page's `navigationTitle` as well: VoiceOver and the back button read that, and the bar's
+    /// title slot (`.title`, which is `.principal` before iOS 26) draws over it.
+    func barTitle(_ title: String, pal: Palette) -> some View {
+        navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .title) { BarTitleText(title: title, pal: pal) }
+            }
+    }
+
+    /// A tab root's large title ("Podcasts", "Settings") in the mode's text colour (`LargeBarTitle`).
+    func largeBarTitle(_ title: String, pal: Palette) -> some View {
+        modifier(LargeBarTitle(title: title, pal: pal))
+    }
+}
+
+/// The large title of a tab root, in the mode's text colour, from iOS 26. The system's is plain
+/// white. The app's own words go in the bar's two slots: the large-title slot while the title sits
+/// out of line, and the title slot once it has collapsed into the bar. Earlier systems have no
+/// large-title slot and keep their white title.
+///
+/// The title slot's view shows the whole time (it is the bar's title view), so it stays clear
+/// until the large title is under the bar. The cue is the scroll view itself: while the large
+/// title collapses, the top inset shrinks in step with the offset, and the offset passes the
+/// inset only once the collapse is done (seen on an iOS 26.5 simulator, 2026-12-01).
+///
+/// It stays on `.large` (`.inlineLarge` with a custom large title is reported to lose the
+/// collapsed title on iOS 26.5) and keeps `navigationTitle`, which the slot needs and which
+/// VoiceOver and the tab's back button read.
+private struct LargeBarTitle: ViewModifier {
+    let title: String
+    let pal: Palette
+    /// The large title has scrolled under the bar.
+    @State private var collapsed = false
+
+    /// What the system's large-title area is taller by than a line of large-title text. Without
+    /// it the title and the whole page under it sat 11.5 pt higher than they did.
+    private static let topRoom: CGFloat = 11.5
+
+    func body(content: Content) -> some View {
+        let page = content.navigationTitle(title).navigationBarTitleDisplayMode(.large)
+        if #available(iOS 26, *) {
+            page
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    geometry.contentOffset.y + geometry.contentInsets.top > 1
+                } action: { _, isCollapsed in
+                    collapsed = isCollapsed
+                }
+                .toolbar {
+                    ToolbarItem(placement: .largeTitle) {
+                        BarTitleText(title: title, pal: pal, large: true)
+                            .padding(.top, Self.topRoom)
+                    }
+                    ToolbarItem(placement: .title) {
+                        BarTitleText(title: title, pal: pal)
+                            .opacity(collapsed ? 1 : 0)
+                            .animation(.easeOut(duration: 0.18), value: collapsed)
+                            // One title for VoiceOver at a time: the large one until it collapses.
+                            .accessibilityHidden(!collapsed)
+                    }
+                }
+        } else {
+            page
+        }
     }
 }
 

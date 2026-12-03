@@ -243,8 +243,7 @@ struct RecentNightsView: View {
         }
         // Room for the floating mini-player, measured (a pushed page ends at the bottom edge).
         .miniPlayerClearance()
-        .navigationTitle("Recent nights")
-        .navigationBarTitleDisplayMode(.inline)
+        .barTitle("Recent nights", pal: pal)
         .onAppear {
             // A pause past its resume window ended its night: close it first, as the asks do
             // when they look, so this morning's night is on the list.

@@ -197,6 +197,15 @@ Why the rules:
 
 ## UI conventions
 
+- **Nothing brighter than the text:** the 2026-11-29 critique measured simulator screenshots (grey
+  levels, 0 to 255): the palette's cream text 228, large titles and switch knobs 255, idle tab icons
+  243, a show page's artwork 244 to 255. The rule held for what the app drew and failed where the
+  system drew for it (`docs/designs/BRIGHTNESS-PASS.md`). Two things the simulator showed on
+  2026-12-01, both in `LargeBarTitle`: the title slot's view is the bar's title view and shows even
+  while the large title is out of line, so the title appeared twice; and a custom large title's
+  slot is 11.5 pt shorter than the system's area, which pulled the whole page up. While the large
+  title collapses the scroll view's top inset shrinks with the offset (168 to 116 on that
+  simulator), so the offset passes the inset only once the collapse is done.
 - **Mini-player clearance:** the old 112 / 80 / 60 pt bottom spacers broke as soon as the bar grew
   with text size. Measuring after `.ignoresSafeArea()` gives the un-expanded frame (the tab bar's
   top edge, not the screen's); that bug once hid Focus's whole bottom row under the bar. Home's own
@@ -222,6 +231,18 @@ Why the rules:
   Control, which reach it without touches. XCUITest still lists SwiftUI elements hidden from
   accessibility (even Home's opacity-0 chrome), hence the Voice Control check; §M7 covers the
   mini-player because §Q.5 runs where the bar isn't rendered.
+- **The app's own switch:** SwiftUI has no setting for the knob. `UISwitch.thumbTintColor` wasn't
+  used: nothing found says the iOS 26 switch honours it, and that switch glows as it's dragged. The
+  system switch on iOS 26.5 measured 63 × 28 pt with a 37 × 24 knob, 2 pt past the row's trailing
+  edge. The app's keeps that size and place, with 8 pt between the words and the switch, so no row
+  changed height and every row's words wrap where they did. The drag is simultaneous so that a scroll starting on a switch still scrolls:
+  Settings' switches run down the edge a right thumb scrolls from. The mixer's bindings toggle
+  whatever value they're handed, hence one write per touch.
+- **The show page at night:** it was one of the two brighter surfaces (average 37 against the
+  library's 22). The user asked on 2026-11-07 for the 2am rules to reach it and confirmed that on
+  2026-11-30. Its episode rows lost their thumbnails on 2026-12-01, the user's pick from three
+  pictures of the page: dimmed, they were still its brightest pixels, and with the notes'
+  down-arrow they cut titles short.
 - **Swipe actions:** they draw a fixed white label, and `pal.accent` under it is 2.18:1.
 - **Manual starts and the tail:** a fresh `play()` never fires `podPlayer.onResume`, so a podcast
   started in the tail would play at its near-zero fade and then be stopped. The Last Night

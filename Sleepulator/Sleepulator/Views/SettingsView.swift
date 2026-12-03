@@ -187,10 +187,11 @@ struct SettingsView: View {
             .scrollContentBackground(.hidden)
             .background(pal.bg.ignoresSafeArea())
             .tint(pal.controlTint)
+            // Every switch on the list is the app's own (`PaletteSwitchStyle`).
+            .toggleStyle(.palette(pal))
             // Room for the floating mini-player, measured.
             .miniPlayerClearance()
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.large)
+            .largeBarTitle("Settings", pal: pal)
             .onChange(of: focusMode) { showOtherMode = false }
         }
     }
@@ -441,8 +442,7 @@ struct DiagnosticsListView: View {
         }
         // Room for the floating mini-player, measured (a pushed page ends at the bottom edge).
         .miniPlayerClearance()
-        .navigationTitle("Reports from iOS")
-        .navigationBarTitleDisplayMode(.inline)
+        .barTitle("Reports from iOS", pal: pal)
         .onAppear {
             reports = MetricsCollector.shared.payloadFiles().map { url in
                 Report(url: url, isCrash: url.lastPathComponent.hasPrefix("diagnostic"),
@@ -461,7 +461,7 @@ private extension View {
 
 /// A settings row's label: the title in the text tone, and an optional short note under it in
 /// the dim tone. A disabled row dims its title too: at full cream it read as live, with only the
-/// switch's knob greyed.
+/// switch dimmed.
 struct SettingLabel: View {
     let title: String
     var note: String?

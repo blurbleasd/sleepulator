@@ -26,7 +26,7 @@ struct HomeBottomBar: View {
         .padding(.vertical, 6)
         .background {
             if bedtimeMode {
-                Capsule().fill(Color.white.opacity(0.06))
+                Capsule().fill(pal.text.opacity(0.06))
             } else {
                 Capsule().fill(.ultraThinMaterial).environment(\.colorScheme, .dark)
             }

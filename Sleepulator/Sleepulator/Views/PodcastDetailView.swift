@@ -137,7 +137,6 @@ struct PodcastDetailView: View {
                                 ForEach(visibleEpisodes) { ep in
                                     EpisodeRowView(ep: ep,
                                                    queueManager: audio.queueManager,
-                                                   podcast: podcast,
                                                    savedProgress: progress(for: ep),
                                                    initiallyDownloaded: downloadedUrls.contains(ep.audioUrl),
                                                    initiallyPlayed: audio.finishedEpisodes.contains(ep.id),
@@ -155,8 +154,7 @@ struct PodcastDetailView: View {
                 }
             }
         }
-        .navigationTitle(podcast.name)
-        .navigationBarTitleDisplayMode(.inline)
+        .barTitle(podcast.name, pal: pal)
         .searchable(text: $episodeSearch, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search episodes")
         // An alert, not a confirmation dialog: iOS 26 draws that as a popover with no Cancel, so
         // the way back was a tap outside it. Home's confirms are alerts for the same reason.
@@ -192,6 +190,28 @@ struct PodcastDetailView: View {
         }
     }
 
+    /// "Resume" or "Play Latest". In Sleep it's the night surfaces' ember button: the solid amber
+    /// capsule was the brightest surface the palette owns. Focus keeps the solid fill.
+    @ViewBuilder private func primaryButton(_ target: (episode: Episode, position: TimeInterval)?) -> some View {
+        let label = HStack(spacing: UI.sm) {
+            Image(systemName: "play.fill")
+            Text(target == nil ? "Play Latest" : "Resume")
+        }
+        if pal.warm {
+            Button { playPrimary(target) } label: { label }
+                .buttonStyle(EmberButtonStyle(pal: pal))
+        } else {
+            Button { playPrimary(target) } label: {
+                label
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(pal.bg)   // on pal.accent = 8.85:1 (white was 2.18:1, fails AA)
+                    .padding(.horizontal, UI.xl)
+                    .frame(minHeight: 44)
+                    .background(pal.accent, in: Capsule())
+            }
+        }
+    }
+
     /// One quiet line between the header and a list of saved episodes when the refresh failed.
     private func staleNotice(_ err: String) -> some View {
         HStack(spacing: UI.sm) {
@@ -220,7 +240,9 @@ struct PodcastDetailView: View {
             if !typeSize.isAccessibilitySize {
                 HStack(spacing: 14) {
                     if let artStr = podcast.artworkUrl, let url = URL(string: artStr) {
+                        // Dimmed in Sleep, as in the library: this page follows the 2am rules too.
                         CachedAsyncImage(url: url, size: 88, cornerRadius: 14)
+                            .opacity(pal.artOpacity)
                     } else {
                         Image(systemName: "dot.radiowaves.left.and.right")
                             .font(.system(size: 34))
@@ -250,15 +272,8 @@ struct PodcastDetailView: View {
             // Play All (every episode, replacing your queue) used to be the loudest button here.
             VStack(alignment: .leading, spacing: UI.xs) {
                 HStack(spacing: UI.sm) {
-                    Button { playPrimary(target) } label: {
-                        Label(target == nil ? "Play Latest" : "Resume", systemImage: "play.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundColor(pal.bg)   // on pal.accent = 8.85:1 (white was 2.18:1, fails AA)
-                            .padding(.horizontal, UI.xl)
-                            .frame(minHeight: 44)
-                            .background(pal.accent, in: Capsule())
-                    }
-                    .disabled(podcast.episodes.isEmpty)
+                    primaryButton(target)
+                        .disabled(podcast.episodes.isEmpty)
 
                     Menu {
                         Button { requestPlayAll(podcast.episodes) } label: {

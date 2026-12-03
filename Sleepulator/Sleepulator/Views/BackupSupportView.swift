@@ -76,9 +76,10 @@ struct BackupSupportView: View {
         .scrollContentBackground(.hidden)
         .background(pal.bg.ignoresSafeArea())
         .tint(pal.controlTint)
+        // No switch on this page yet; one added later is the app's own from the start.
+        .toggleStyle(.palette(pal))
         .miniPlayerClearance()
-        .navigationTitle("Backup & support")
-        .navigationBarTitleDisplayMode(.inline)
+        .barTitle("Backup & support", pal: pal)
         .onAppear { backup.pageAppeared() }
         .onDisappear {
             backup.pageDisappeared()

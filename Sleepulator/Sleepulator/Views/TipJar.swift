@@ -116,8 +116,7 @@ struct TipSheet: View {
             }
             .scrollContentBackground(.hidden)
             .background(pal.bg)
-            .navigationTitle(TipCopy.sheetTitle)
-            .navigationBarTitleDisplayMode(.inline)
+            .barTitle(TipCopy.sheetTitle, pal: pal)
             .toolbar { SheetCloseToolbarItem(pal: pal) { dismiss() } }
         }
         .task { if tips.products.isEmpty { await tips.loadProducts() } }

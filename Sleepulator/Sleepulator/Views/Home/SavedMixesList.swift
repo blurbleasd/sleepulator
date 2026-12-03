@@ -127,11 +127,10 @@ struct WarmMixerRow: View {
                 else { isOn = newValue }
             }
         ))
-        .labelsHidden()
-        // Every switch in the app takes one tint: copper in Sleep, where full amber switches were
-        // the brightest things in the mixer at night, the accent in Focus. This one was amber at
-        // 60% while Settings' were copper, two colours for one control (critique 2026-11-07).
-        .toggleStyle(SwitchToggleStyle(tint: pal.controlTint))
+        // The app's own switch, like every other: a cream knob on one track colour, copper in
+        // Sleep, where full amber tracks and white knobs were the brightest things in the mixer at
+        // night, the accent in Focus. No words beside it; the row's title names it below.
+        .toggleStyle(.palette(pal, showsLabel: false))
         .accessibilityLabel(Text(title))   // VoiceOver: identify which layer this switch is
     }
 
@@ -170,7 +169,7 @@ struct WarmMixerRow: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            // At accessibility text sizes the fixed-width UISwitch can't share a row with a
+            // At accessibility text sizes the fixed-width switch can't share a row with a
             // grown title — drop it to a second line instead of truncating the title.
             if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 8) {
@@ -178,7 +177,7 @@ struct WarmMixerRow: View {
                     HStack { Spacer(); removeButton; rowToggle }
                 }
             } else {
-                // Centre-aligned: a labels-hidden Toggle has no text baseline, so first-baseline
+                // Centre-aligned: a switch with no words has no text baseline, so first-baseline
                 // alignment hung the switch a line below its title (rows ran ~68 pt for one line).
                 HStack(alignment: .center) {
                     iconAndTitle

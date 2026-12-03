@@ -21,6 +21,9 @@ struct BreathingOnRampView: View {
     /// rest are no-ops (the parent also nils `pendingStart`, but keep it honest here too).
     @State private var settled = false
     @Environment(\.scenePhase) private var scenePhase
+    /// Sleep's palette: the wind-down only ever runs before a Sleep session, minutes before
+    /// sleep, so its words and buttons are the cream text colour, never plain white.
+    private let pal = Palette.sleep
 
     init(seconds: Int = 60, onBegin: @escaping () -> Void, onCancel: @escaping () -> Void) {
         self.seconds = seconds
@@ -51,9 +54,9 @@ struct BreathingOnRampView: View {
                     Button(action: cancel) {
                         Image(systemName: "xmark")
                             .font(.system(size: 17, weight: .semibold))
-                            .foregroundColor(.white.opacity(0.7))
+                            .foregroundColor(pal.text.opacity(0.7))
                             .padding(12)
-                            .background(Circle().fill(.white.opacity(0.08)))
+                            .background(Circle().fill(pal.text.opacity(0.08)))
                             .frame(minWidth: 44, minHeight: 44)
                             .contentShape(Rectangle())
                     }
@@ -70,10 +73,10 @@ struct BreathingOnRampView: View {
                 VStack(spacing: 10) {
                     Text("Breathe")
                         .font(.system(.title2, design: .rounded).weight(.medium))
-                        .foregroundColor(.white.opacity(0.9))
+                        .foregroundColor(pal.text.opacity(0.9))
                     Text("Follow the glow — in, and slowly out")
                         .font(.system(.subheadline, design: .rounded))
-                        .foregroundColor(.white.opacity(0.55))
+                        .foregroundColor(pal.text.opacity(0.55))
                         .multilineTextAlignment(.center)
                 }
                 .padding(.horizontal, 32)
@@ -83,7 +86,7 @@ struct BreathingOnRampView: View {
                 VStack(spacing: 16) {
                     Text("Your mix starts in \(remaining)s")
                         .font(.system(.footnote, design: .rounded))
-                        .foregroundColor(.white.opacity(0.5))
+                        .foregroundColor(pal.text.opacity(0.5))
                         .monospacedDigit()
                         .accessibilityLabel("Your mix starts in \(remaining) seconds")
 
@@ -92,12 +95,12 @@ struct BreathingOnRampView: View {
                         // and the solid button was the brightest thing on it.
                         Text("Start now")
                             .font(.system(.headline, design: .rounded))
-                            .foregroundColor(.white.opacity(0.9))
+                            .foregroundColor(pal.text.opacity(0.9))
                             .padding(.horizontal, 36)
                             .padding(.vertical, 14)
-                            .background(Capsule().fill(.white.opacity(0.12)))
+                            .background(Capsule().fill(pal.text.opacity(0.12)))
                             .overlay(Capsule().strokeBorder(
-                                LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.1)],
+                                LinearGradient(colors: [pal.text.opacity(0.45), pal.text.opacity(0.1)],
                                                startPoint: .top, endPoint: .bottom),
                                 lineWidth: 1))
                     }
