@@ -202,9 +202,10 @@ The Debug build of `585476c` (this pass, the thumbnail-free rows, and the silent
 reported, in their words, "brightness passes". They didn't say which steps of `TESTING.md` §AC
 they looked at, so none is recorded as checked; the entry is in that file's device-pass log.
 
-Still not known first-hand: how the "Settings" and "Podcasts" titles sit on iOS 27. The build was
-only ever seen on an iOS 26.5 simulator, and the 11.5 pt of room above the large title was measured
-there.
+The build was only ever seen on an iOS 26.5 simulator, and the 11.5 pt of room above the large
+title was measured there, so the user was asked the same day whether the "Settings" and "Podcasts"
+titles sit right on the phone (iOS 27). Their answer: "Yes, both fine". The titles collapsing on
+scroll and the small titles on other pages weren't asked about.
 
 Nothing is pushed. The audio fix this branch sits on is on PR #54; how the brightness work lands
 is the user's call.
