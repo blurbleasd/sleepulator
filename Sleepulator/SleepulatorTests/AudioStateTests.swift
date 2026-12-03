@@ -1233,6 +1233,48 @@ final class SleepTimerCardTests: XCTestCase {
         XCTAssertEqual(cards.up, [])
     }
 }
+
+/// What the card reads. Drawn after its end it used to show the length the timer started with.
+final class SleepTimerCardFaceTests: XCTestCase {
+    private let now = Date(timeIntervalSinceReferenceDate: 817_960_530)
+
+    private func state(endsIn seconds: TimeInterval?, remaining: TimeInterval = 7200, episode: Bool = false,
+                       tail: Bool = false) -> SleepTimerAttributes.ContentState {
+        .init(timerRemaining: remaining, endDate: seconds.map { now.addingTimeInterval($0) },
+              isEndOfEpisode: episode, isInTail: tail)
+    }
+
+    /// Value: protects=a card drawn after its end reads "Timer ended" at 0:00 with no "+15m";
+    /// fails_when=the face counts to an end that has passed, or the widget falls back to
+    /// `timerRemaining` again; why_new=the fallback showed "2:00:00" on a card nobody ended;
+    /// seam=SleepTimerCardFace; no_claim=when iOS redraws a card (TESTING.md §AE)
+    func testPastItsEndTheCardSaysTheTimerEnded() {
+        for (endsIn, stale) in [(-1.0, false), (-13_646, false), (0, false), (600, true), (nil, false)] as [(Double?, Bool)] {
+            let face = SleepTimerCardFace(state(endsIn: endsIn), isStale: stale, now: now)
+            XCTAssertNil(face.countsDownTo, "ends in \(String(describing: endsIn)), stale \(stale)")
+            XCTAssertEqual(face.subtitle, SleepTimerCardFace.endedSubtitle)
+            XCTAssertFalse(face.offersBump)
+        }
+    }
+
+    /// Value: protects=a running card still counts down, with the words and "+15m" it had;
+    /// fails_when=the ended rule swallows a live card; why_new=pairs the test above;
+    /// seam=SleepTimerCardFace; no_claim=the widget's layout
+    func testARunningCardCountsDown() {
+        let timed = SleepTimerCardFace(state(endsIn: 600), isStale: false, now: now)
+        XCTAssertEqual(timed.countsDownTo, now.addingTimeInterval(600))
+        XCTAssertEqual(timed.subtitle, "Audio fades out, then stops")
+        XCTAssertTrue(timed.offersBump)
+
+        let episode = SleepTimerCardFace(state(endsIn: 600, episode: true), isStale: false, now: now)
+        XCTAssertEqual(episode.subtitle, "Stops when the episode ends")
+        XCTAssertFalse(episode.offersBump)
+
+        let tail = SleepTimerCardFace(state(endsIn: 3600, tail: true), isStale: false, now: now)
+        XCTAssertEqual(tail.subtitle, "Winding down — ambient only")
+        XCTAssertFalse(tail.offersBump)
+    }
+}
 #endif
 
 /// UNUserNotificationCenter's stand-in: what a session leaves pending, by identifier.

@@ -37,6 +37,39 @@ extension SleepTimerAttributes.ContentState {
     }
 }
 
+/// What the sleep timer's card shows, from its content and the moment it's drawn. Pure, so it's
+/// unit-tested; the widget draws it.
+///
+/// A card is drawn again when it goes stale (its stale date is the timer's end) and when the lock
+/// screen wakes. Drawn after the end, it used to fall back to the content's `timerRemaining`: the
+/// length the timer started with (or had at its last +15m), so a card the app couldn't end read
+/// "2:11:11", a timer apparently still running, all night. Past its end it says so now.
+struct SleepTimerCardFace: Equatable {
+    /// The end it counts down to, or nil: the timer is over and the card reads 0:00.
+    var countsDownTo: Date?
+    var subtitle: String
+    /// "+15m" is offered: not for an episode's end, not in the ambient tail, not once it's over.
+    var offersBump: Bool
+
+    static let endedSubtitle = "Timer ended"
+
+    init(_ state: SleepTimerAttributes.ContentState, isStale: Bool, now: Date) {
+        guard let end = state.endDate, end > now, !isStale else {
+            countsDownTo = nil
+            subtitle = Self.endedSubtitle
+            offersBump = false
+            return
+        }
+        countsDownTo = end
+        if state.isInTail {
+            subtitle = "Winding down — ambient only"
+        } else {
+            subtitle = state.isEndOfEpisode ? "Stops when the episode ends" : "Audio fades out, then stops"
+        }
+        offersBump = !state.isEndOfEpisode && !state.isInTail
+    }
+}
+
 /// Focus-mode Pomodoro Live Activity — the phase ring you actually glance at. Shared with the
 /// widget target the same way as SleepTimerAttributes (this file is in both memberships).
 public struct PomodoroAttributes: ActivityAttributes {
