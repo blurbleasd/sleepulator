@@ -1,8 +1,8 @@
 # The brightness pass
 
 **Status:** design brief, confirmed by the user on 2026-11-30. Built on 2026-12-01 on the branch
-`claude/brightness-pass-120b61` (local commits, checked in the simulator only): see "As built" at
-the end. On the phone since the evening of 2026-12-01 (a Debug build of `585476c`); on 2026-12-02
+`claude/brightness-pass-120b61`, opened as PR #55 on 2026-12-02 (checked in the simulator): see
+"As built" at the end. On the phone since the evening of 2026-12-01 (a Debug build of `585476c`); on 2026-12-02
 the user reported "brightness passes" there, without saying which steps of `TESTING.md` §AC they
 looked at. It touches no audio and doesn't depend
 on Tonight, so it can ride with any install; the plan has it after the glance.
@@ -207,5 +207,5 @@ title was measured there, so the user was asked the same day whether the "Settin
 titles sit right on the phone (iOS 27). Their answer: "Yes, both fine". The titles collapsing on
 scroll and the small titles on other pages weren't asked about.
 
-Nothing is pushed. The audio fix this branch sits on is on PR #54; how the brightness work lands
-is the user's call.
+The audio fix this branch sits on merged with PR #54 on 2026-12-02; the brightness work was opened
+as PR #55 the same evening, at the user's word.
