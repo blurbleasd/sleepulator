@@ -223,6 +223,33 @@ alone took nothing off a loud ad in an offline run (unit-tested and simulated on
 4. While Focus is hidden, the choice offers only Off and Always (a phone that had While sleeping
    shows Always). With Focus on: Soften loud moments ▸ **While sleeping**: ✅ on in Sleep, off in
    Focus, mid-playback switch is clean. **Always** stays on in Focus; **Off** stays off in Sleep.
+5. **A slow stream gets its tap late** (added 2026-12-03, unit- and simulator-tested only). On
+   2026-12-02 at 22:20 a stream's track took longer than the 6 s window, and the episode played
+   about 65 minutes through the speaker with no limiter. Now the tap goes on the playing episode
+   when its track turns up (up to 3 minutes after the load began), starting at the stream's level.
+   Set up as on a speaker night: Sleep, Soften loud moments on, the phone's speaker, the podcast
+   volume a little under full (a level step is easier to hear there). The misses so far were each
+   the first stream after a launch or an idle stretch. To force one, Settings ▸ Developer ▸ Network
+   Link Conditioner ▸ Very Bad Network (or Edge), on; then play an episode that isn't downloaded.
+   Turn the conditioner off after.
+   a. Listen through the first half-minute. ✅ No jump in loudness, no click, no skip back or
+      forward. The tap should go on as the episode becomes ready, before the voice starts. If it
+      goes on mid-voice instead (`sounding=true` in step c), the simulator paused the item about
+      0.3 s there and went on from the same word: note whether you heard a gap, and how long.
+      With Sleep EQ on, the voice turning a little duller there is the EQ arriving with the tap.
+   b. Open the full player. ✅ No "limiter off" line, or one that goes within a few seconds.
+   c. **Export the playback log.** ✅ `night limiter off: track load timed out (6s) for this
+      stream, still looking`, then a few seconds later `night limiter on: attached late after Ns
+      (sounding=true level=…)`, and no `rebuilding the AVPlayer` after it. Neither line: the track
+      loaded in time; try again with the conditioner. `sounding=false` is the hoped-for case: the
+      tap went on before the sound started. `the late tap wasn't fed after
+      10s of play, taken off again`: iOS didn't take up the tap on the playing item; note it.
+      `no audio track after 180s`: note it.
+   d. If the voice stepped down at the attach (it shouldn't): note the podcast volume setting.
+      That would mean `AVPlayer.volume` applies after the tap as well as the tap's own level, and
+      every tapped stream plays at the square of the slider.
+   e. Lock the phone and let a timer run out on the speaker after an attach like this. ✅ The fade
+      at the end is smooth, not in steps (after the attach it rides the tap).
 
 ### E. All-night soak
 1. Full night (or ≥ 4 h): mix + timer, screen locked. ✅ Still behaving at the end —

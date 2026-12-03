@@ -146,7 +146,11 @@ code a rule protects. If the two disagree, this file wins.
   clips at -3 dBFS: the ceiling alone took nothing off a loud ad, which is dense, not peaky (the
   offline run is in `NightLeveler`'s doc comment). A tap that can't attach fails open
   (`PodcastPlayer.onLimiterUnavailable` → `AudioEngine.limiterOffForStream`): one dim line in the
-  full player, only with the limiter on, never a `playbackNote`.
+  full player, only with the limiter on, never a `playbackNote`. One that only missed the 6 s
+  window goes on late (`LateLimiterAttach`): looked for every 50 ms while the item loads, then
+  once a second, for up to 3 min; put on the item only while it is `currentItem`, at the stream's
+  level when it's already sounding (a mix set mid-sound pauses the item ~0.3 s); the watchdog
+  waits for its first buffer, and one never fed comes off again (`LateTapProof`).
 - **The podcast `AVPlayer` is disposable.** Every item carries the limiter tap (volume and the
   sleep fade live there even with the limiter off). `PodcastPlayer` rebuilds the AVPlayer on item
   failure, media-services reset, or its tap-heartbeat watchdog. Never reintroduce one AVPlayer for
