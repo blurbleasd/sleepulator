@@ -2130,8 +2130,8 @@ final class SessionGuardsTests: XCTestCase {
     func testTimerCommitForAllNight() {
         XCTAssertEqual(SessionGuards.timerCommitTitle(playing: false, timerActive: false, allNight: true), "Play all night")
         XCTAssertEqual(SessionGuards.timerCommitTitle(playing: true, timerActive: true, allNight: true), "Play all night")
-        XCTAssertEqual(SessionGuards.timerCommitTitle(playing: true, timerActive: false, allNight: true), "Done",
-                       "already playing all night: nothing to change")
+        XCTAssertNil(SessionGuards.timerCommitTitle(playing: true, timerActive: false, allNight: true),
+                     "already playing all night: nothing to change, so no button (never \"Done\")")
     }
 }
 

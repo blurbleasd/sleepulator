@@ -147,9 +147,11 @@ enum SessionGuards {
 
     /// The timer sheet's commit button. With nothing playing it starts the mix as well, so the
     /// timer can never be set against silence. With All night chosen it plays with no timer, or
-    /// turns a running timer off; already playing all night, it has nothing to change.
-    static func timerCommitTitle(playing: Bool, timerActive: Bool, allNight: Bool = false) -> String {
-        if allNight { return !playing || timerActive ? "Play all night" : "Done" }
+    /// turns a running timer off. Already playing all night it has nothing to change, so there is
+    /// no button (nil): it never reads "Done", which promised to keep a pick only a commit keeps
+    /// (docs/designs/TONIGHT-ROWS-AND-SHEET.md, "Ends page").
+    static func timerCommitTitle(playing: Bool, timerActive: Bool, allNight: Bool = false) -> String? {
+        if allNight { return !playing || timerActive ? "Play all night" : nil }
         if !playing { return "Play & start timer" }
         return timerActive ? "Restart timer" : "Start timer"
     }

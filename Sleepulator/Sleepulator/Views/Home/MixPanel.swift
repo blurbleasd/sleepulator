@@ -4,6 +4,10 @@ struct MixPanel: View {
     @ObservedObject var audio: AudioEngine
     let pal: Palette
     var onPickEpisode: () -> Void = {}
+    /// The Tonight sheet's Sounds page (docs/designs/TONIGHT-ROWS-AND-SHEET.md): sounds only (the
+    /// podcast is the Listening row's), each row titled with its pick, its choices open whether it
+    /// is on or off (a pick turns it on), 15 pt chips, and "Add sound" in cream (amber means on).
+    var tonight = false
     @State private var showingMusicPicker = false
 
     /// The noise sounds available in the current mode (Sleep vs Focus palettes share no sounds).
@@ -11,13 +15,28 @@ struct MixPanel: View {
         audio.focusMode ? ["pink", "fan", "white", "gray"] : ["brown", "rain", "ocean", "pink", "green", "forest"]
     }
 
+    /// On the Tonight sheet a pick from an off row's choices turns the row on.
+    private var noiseSelection: Binding<String> {
+        guard tonight else { return $audio.noiseType }
+        return Binding(get: { audio.noiseType },
+                       set: { audio.noiseType = $0; if !audio.noiseOn { audio.noiseOn = true } })
+    }
+    private var binauralSelection: Binding<String> {
+        guard tonight else { return $audio.binauralPreset }
+        return Binding(get: { audio.binauralPreset },
+                       set: { audio.binauralPreset = $0; if !audio.binauralOn { audio.binauralOn = true } })
+    }
+    private var chipFont: Font? { tonight ? .app(.subheadline, weight: .semibold) : nil }
+
     var body: some View {
         VStack(spacing: 10) {
             // Podcast is on/off + volume like the other layers — episode picking lives in the
             // Library tab and the mini-player, not an impractical inline dropdown. With no episode
             // loaded the toggle has nothing to play, so the row becomes a clear call-to-action that
             // routes to the Podcasts tab instead of a switch that silently does nothing.
-            if audio.hasLoadedEpisode {
+            if tonight {
+                // Not on Tonight's Sounds page: the Listening row is the podcast's.
+            } else if audio.hasLoadedEpisode {
                 WarmMixerRow(
                     icon: "mic.fill",
                     title: audio.isPodPlaying ? audio.podTitle : "Podcast",
@@ -61,7 +80,9 @@ struct MixPanel: View {
                 volume: $audio.noiseVolume,
                 pal: pal,
                 options: noisePalette,
-                selection: $audio.noiseType
+                selection: noiseSelection,
+                choicesWhenOff: tonight,
+                chipFont: chipFont
             )
             .glassPanel(pal)
 
@@ -91,7 +112,8 @@ struct MixPanel: View {
                         selection: Binding(
                             get: { layer.type },
                             set: { audio.setExtraLayerType(layer.id, $0) }
-                        )
+                        ),
+                        chipFont: chipFont
                     )
                     .glassPanel(pal)
                 }
@@ -103,7 +125,8 @@ struct MixPanel: View {
                     }) {
                         Label("Add sound", systemImage: "plus.circle")
                             .font(.system(.subheadline, design: .rounded).weight(.semibold))
-                            .foregroundColor(pal.accent)
+                            // Only tappable, so cream on Tonight (amber means on there).
+                            .foregroundColor(tonight ? pal.text : pal.accent)
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .buttonStyle(.plain)
@@ -115,13 +138,17 @@ struct MixPanel: View {
                 icon: "headphones",
                 // Just "Binaural" — the selected preset is the chip's job below; a parenthetical
                 // in the title said the same state twice.
-                title: "Binaural",
+                // On Tonight, titled with its pick ("Deep") and tagged, as the noise row is.
+                title: tonight ? SoundNames.binaural(audio.binauralPreset) : "Binaural",
                 isOn: $audio.binauralOn,
                 volume: $audio.binVolume,
                 pal: pal,
                 options: audio.focusMode ? ["alpha", "beta", "gamma"] : ["delta", "theta"],
                 optionLabels: SoundNames.binauralLabels,
-                selection: $audio.binauralPreset
+                selection: binauralSelection,
+                tag: tonight ? "binaural beat" : nil,
+                choicesWhenOff: tonight,
+                chipFont: chipFont
             )
             .glassPanel(pal)
 

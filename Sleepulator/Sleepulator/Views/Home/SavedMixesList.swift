@@ -19,7 +19,10 @@ struct SavedMixesList: View {
     /// a layer clears it (volume tweaks do NOT — levels aren't part of the recipe). A silent preset
     /// never matches, so an idle mixer highlights nothing. Extra stacked layers are folded in when
     /// the noise bed is on, so "Brown" and "Brown + Rain" can't both light up at once.
-    private func isActive(_ p: SoundPreset) -> Bool {
+    private func isActive(_ p: SoundPreset) -> Bool { Self.isActive(p, audio: audio) }
+
+    /// The same, for any view showing saved mixes (the Tonight sheet's chips).
+    static func isActive(_ p: SoundPreset, audio: AudioEngine) -> Bool {
         guard p.noiseOn || p.binauralOn else { return false }
         guard p.noiseOn == audio.noiseOn, (!p.noiseOn || p.noiseType == audio.noiseType),
               p.binauralOn == audio.binauralOn, (!p.binauralOn || p.binauralPreset == audio.binauralPreset)
@@ -116,6 +119,13 @@ struct WarmMixerRow: View {
     var optionLabels: [String: String]? = nil
     var selection: Binding<String>? = nil
     var customMenu: AnyView? = nil
+    /// A small dim word after the title ("binaural beat" after "Deep" on the Tonight sheet).
+    var tag: String? = nil
+    /// The Tonight sheet's rows show their choices whether on or off (a pick turns the row on, in
+    /// the caller's selection binding); the drawer's show them only while on.
+    var choicesWhenOff = false
+    /// The choices' type: the Tonight sheet's are 15 pt.
+    var chipFont: Font? = nil
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -131,7 +141,8 @@ struct WarmMixerRow: View {
         // Sleep, where full amber tracks and white knobs were the brightest things in the mixer at
         // night, the accent in Focus. No words beside it; the row's title names it below.
         .toggleStyle(.palette(pal, showsLabel: false))
-        .accessibilityLabel(Text(title))   // VoiceOver: identify which layer this switch is
+        // VoiceOver: identify which layer this switch is ("Deep, binaural beat").
+        .accessibilityLabel(Text(tag.map { "\(title), \($0)" } ?? title))
     }
 
     /// Visible remove affordance for stacked layers — the destructive action used to hide in a
@@ -164,6 +175,13 @@ struct WarmMixerRow: View {
                 .lineLimit(2)
                 .minimumScaleFactor(0.7)
                 .layoutPriority(1)
+            if let tag {
+                Text(tag)
+                    .font(.app(.footnote))
+                    .foregroundColor(pal.dim)
+                    .lineLimit(1)
+                    .accessibilityHidden(true)   // the switch's label carries it
+            }
         }
     }
 
@@ -195,10 +213,11 @@ struct WarmMixerRow: View {
                     else { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
                 })
                 .accessibilityLabel(Text("\(title) volume"))
-
-                if let sel = selection, !options.isEmpty {
-                    ChipRow(options: options, labels: optionLabels, selection: sel, palette: pal)
-                }
+            }
+            if isOn || choicesWhenOff, let sel = selection, !options.isEmpty {
+                ChipRow(options: options, labels: optionLabels, selection: sel, palette: pal,
+                        font: chipFont ?? .system(.caption, design: .rounded).bold(),
+                        selectionLit: isOn)
             }
         }
         .animation(.easeInOut(duration: 0.22), value: isOn)
