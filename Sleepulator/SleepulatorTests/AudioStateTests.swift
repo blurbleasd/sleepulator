@@ -1139,6 +1139,102 @@ final class FakePomodoroActivities: PomodoroActivityHosting {
 }
 #endif
 
+#if canImport(ActivityKit)
+/// ActivityKit's stand-in for the sleep timer's lock-screen cards: ids, put up and ended at once.
+/// An end records whether the card goes at once (`removeAt` nil) or stays until a date.
+final class FakeSleepTimerCards: SleepTimerCardHosting {
+    var up: [String]
+    var ended: [(id: String, removeAt: Date?, state: SleepTimerAttributes.ContentState)] = []
+    /// ActivityKit refusing a request, as it does with the app in the background.
+    var refuses = false
+    private var made = 0
+    init(up: [String] = []) { self.up = up }
+    var enabled: Bool { true }
+    func listed() -> [String] { up }
+    func request(_ content: ActivityContent<SleepTimerAttributes.ContentState>) -> String? {
+        guard !refuses else { return nil }
+        made += 1
+        up.append("card-\(made)")
+        return up.last
+    }
+    func update(_ id: String, _ content: ActivityContent<SleepTimerAttributes.ContentState>) {}
+    func end(_ ids: [String], _ content: ActivityContent<SleepTimerAttributes.ContentState>, removeAt: Date?) {
+        ended += ids.map { ($0, removeAt, content.state) }
+        up.removeAll { ids.contains($0) }
+    }
+    var endedIds: [String] { ended.map(\.id) }
+}
+
+extension SleepTimerService {
+    /// This service on a quiet backstop and fake cards: a real `Activity.request` is IPC in the
+    /// test host and can stall there about 3 s.
+    func onFakeCards(_ cards: FakeSleepTimerCards) -> SleepTimerService {
+        final class Quiet: SleepTimerBackstopScheduling {
+            func schedule(after seconds: TimeInterval) {}
+            func cancel() {}
+        }
+        backstop = Quiet()
+        self.cards = cards
+        return self
+    }
+}
+
+/// The sleep timer's card on the lock screen ends whoever put it up. On 2026-12-01 a run of the
+/// app died at 23:10 with its 22:10 timer's card up; the new run ended only its own card, so the
+/// old one stayed past its 00:10 end (the playback log and the night journal's "died" record).
+@MainActor
+final class SleepTimerCardTests: XCTestCase {
+    /// Value: protects=a card an earlier run left up is ended when the app launches; fails_when=
+    /// endLeftoverCards stops ending listed cards, or AudioEngine stops calling it; why_new=the
+    /// orphan of 2026-12-01; seam=SleepTimerService.cards; no_claim=ActivityKit removing it from
+    /// the lock screen (TESTING.md §AE)
+    func testLaunchEndsACardAnEarlierRunLeftUp() {
+        let cards = FakeSleepTimerCards(up: ["orphan"])
+        let svc = SleepTimerService().onFakeCards(cards)
+        svc.endLeftoverCards()
+        XCTAssertEqual(cards.endedIds, ["orphan"])
+        XCTAssertNil(cards.ended.first?.removeAt, "gone at once, not left showing")
+    }
+
+    /// Value: protects=a start ends whatever was up and keeps its own card; a stop ends that card
+    /// and any other still listed; fails_when=the end goes back to this run's handle only, or
+    /// reads the list after the new card's request; why_new=no test covered the sleep timer's
+    /// card; seam=SleepTimerService.cards; no_claim=ActivityKit itself
+    func testAStartEndsWhatWasUpAndAStopEndsEveryCard() {
+        let cards = FakeSleepTimerCards(up: ["orphan"])
+        let svc = SleepTimerService().onFakeCards(cards)
+
+        svc.startSleepTimer(minutes: 30)
+        XCTAssertEqual(cards.endedIds, ["orphan"], "an earlier run's card is ended by the start")
+        XCTAssertEqual(cards.up, ["card-1"], "the new timer's card stays up")
+
+        svc.startSleepTimer(minutes: 45)
+        XCTAssertEqual(cards.endedIds, ["orphan", "card-1"], "a restart ends the last card")
+        XCTAssertEqual(cards.up, ["card-2"])
+
+        cards.up.append("stray")   // one the list shows that this run never made
+        svc.cancelTimer()
+        XCTAssertEqual(Set(cards.endedIds), ["orphan", "card-1", "card-2", "stray"])
+        XCTAssertEqual(cards.up, [])
+        XCTAssertNil(svc.cardId)
+    }
+
+    /// Value: protects=the terminal stop ends the card; fails_when=fireTerminalStop stops
+    /// clearing the timer; why_new=the stop at the timer's end had no card check;
+    /// seam=SleepTimerService.cards; no_claim=the end reaching ActivityKit before the app is
+    /// suspended (the `card end reached the system` log line)
+    func testTheTerminalStopEndsTheCard() {
+        let cards = FakeSleepTimerCards()
+        let svc = SleepTimerService().onFakeCards(cards)
+        svc.startSleepTimer(minutes: 0)
+        Thread.sleep(forTimeInterval: 0.01)
+        svc.reconcileIfExpired()
+        XCTAssertEqual(cards.endedIds, ["card-1"])
+        XCTAssertEqual(cards.up, [])
+    }
+}
+#endif
+
 /// UNUserNotificationCenter's stand-in: what a session leaves pending, by identifier.
 final class FakePomodoroNotifications: PomodoroNotifying {
     var pending: [String: UNNotificationRequest] = [:]

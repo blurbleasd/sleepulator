@@ -646,7 +646,10 @@ final class AudioEngine: ObservableObject {
         sleepTimer.updateFadeMultFn = { [weak self] mult in
             self?.fadeMultiplier = mult
         }
-        
+        // No timer survives a relaunch, so a sleep-timer card on the lock screen now is one an
+        // earlier run left up (a force-quit, a crash, an install over the app).
+        sleepTimer.endLeftoverCards()
+
         genEngine.onRMSUpdate = { [weak self] power in
             guard let self else { return }
             self.rmsPower = power
