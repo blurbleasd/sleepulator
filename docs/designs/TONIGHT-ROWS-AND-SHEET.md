@@ -1,7 +1,9 @@
 # Tonight: three rows and one sheet
 
 **Status:** design brief, confirmed by the user on 2026-11-29, with a second round of decisions the
-same day (below). Nothing is built. The build waits for PR #54 to merge.
+same day (below). Step 1 built 2026-12-03 on main after PR #55 (local commits on
+`claude/hungry-almeida-a30d17`, not pushed); see "As built". Not yet on the phone (TESTING.md §AD).
+Step 2 not started.
 **Source:** the whole-app critique of 2026-11-29 (26/40), first priority issue: "one night, three
 apps". Product record: `PRODUCT.md`.
 
@@ -460,3 +462,64 @@ their fonts, brightness and stray details are not the design.
   both heights. It changes a surface the user has today, so it is theirs to decide.
 - Matching episodes' loudness automatically would remove the nightly rebalance. Revisit after a
   week with "Soften loud moments". This is an audio change and would need its own phone pass.
+
+## As built: step 1 (2026-12-03)
+
+Built from main at `805c78e` (PR #55 merged), behind `AppConfig.tonightHomeEnabled` (on). Where the
+build differs from the text above, and why. Simulator-checked only (iOS 26.5, test-audit-iPhone).
+
+- **Listening's values.** As the table, plus two it didn't list: a live stream reads "Title… ·
+  live", and an episode played to its end and still loaded reads "Title… · finished". Up next is
+  "Up next: title…", cut at its end. "Add a podcast" reads the library file only when nothing is
+  loaded or queued (the one time it matters; the Podcasts tab owns that file).
+- **Sounds when only a podcast plays** reads "Off": the row is about sounds. At rest it names what
+  Play would start: the last mix (as "Resume · …" did), else on the first night the starter mix
+  (noise and binaural), else the noise bed.
+- **"Save mix", not "Save".** Beside a row of mix names a bare "Save" read like it belonged to the
+  chip before it. It's cream on a hairline capsule (only tappable), with a plus.
+- **The glance keeps "Ends with the episode"** where the Ends row says "With the episode": the
+  glance's line stands alone on black, so it says what ends. Every other value is the row's
+  ("38 min left", "Sounds easing out", "Sounds off" when nothing plays).
+- **The player's "Timer ends in…" line is unchanged.** The player is step 2's; it moves to the
+  shared phrase and becomes a jump to the Ends page there.
+- **Backdrop in Settings follows the mode,** as the rest of Settings does: in Sleep it lists the
+  Sleep scenes and sets Sleep's, in Focus Focus's. "Moving scenes" sits under it. Focus's mix drawer
+  keeps its own scene picker and Breathing row.
+- **The timer sheet is shared.** The Ends page is `TimerSelectionSheet(embedded: true)`, so the
+  type rule (rounded face, 15 pt chips and commit, 13 pt notes) reaches the old sheet too, and with
+  the switch off the old sheet hides its commit when nothing would change, rather than "Done".
+  Embedded, the chips read "15 min" (the old sheet keeps "15m"), "After this episode" is a chip
+  rather than its own button, and the commit for it reads "Stop after this episode", the player's
+  name for the same action. A commit closes the sheet, as the timer sheet's did.
+- **The ember's leading end is on the glance too.** The ring and the glance draw one `EmberArc`,
+  so the glance's ember gained the slightly brighter leading segment.
+- **Large text.** The rows are never capped: at the accessibility sizes the ring and orb drop to
+  70% and the rows stack their labels; if they still don't fit they scroll. Two things are capped,
+  as the old mode switcher was, with the Large Content Viewer: the sheet's page control (three
+  labels in one row) and the corner glyph.
+- **The sheet is HomeView's in step 1.** So the veil waits while it's up, as for any sheet; the
+  rule that closes an idle sheet so the veil can drop arrives with step 2's move to `ContentView`.
+  A row, the swipe up, the ring's "Timer options" action and a start that needs the breathing
+  on-ramp all go through the one sheet; a mode switch closes it first, then asks.
+- **No sheet-wide amber.** "+15 min" on the Ends page and "Add sound" are cream on the quiet
+  capsule; the current page in the header and a playing mix chip wear the ember tint, as the rule
+  says.
+- **The pure rules are `nonisolated`** (`TonightWords`, `TonightHeroFit`, and `NightRingMath`,
+  which `TonightWords` reads), like `PlayerClock`, so the tests compare them off the main actor.
+- **The tip card isn't held by the night-ring note** on this Home: the note is gone, so
+  `CoachmarkContent.current` and `SessionGuards.tipCardShowing` take `tonight` and skip it.
+- **A pick scrolls the commit into sight.** At half height on a 402 × 874 pt phone the Ends page
+  doesn't fit between the header and the faders, and its commit sat below the fold, behind them:
+  picking "30 min" showed nothing to press. A choice (a chip, or the fader let go) now scrolls the
+  commit up to just above the faders; the big value goes off the top, and the chosen chip still
+  says it. Opened at rest on All night, "Play all night" still waits below the fold; the orb does
+  the same thing.
+- **Captured on the simulator** (iOS 26.5, 402 × 874 pt, Sleep, the night sky): Home at rest and
+  playing, and the sheet at half height on Sounds (at rest and playing) and on Ends (All night,
+  then 30 min picked). The rows end about 25 pt above the tab bar. At half height the shrunk ring
+  clears the sheet's top by about 75 pt, whole. The brightest pixel the app draws is 229 luma
+  (Rec. 709) in every capture: the cream of the row values, the faders' knobs, the switch knob and
+  the commit's words. The ring at rest peaks at 176. Playing Home after its 3 s fade shows only the
+  scene (160), with the status bar hidden. The status bar and the idle tab icons are the system's
+  white, as the table above records.
+

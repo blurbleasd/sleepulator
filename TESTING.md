@@ -1235,6 +1235,80 @@ about.
    "Breathe", the countdown and "Start now" are cream, not white. Leave a playing Sleep session
    untouched for a minute: ✅ the veil's caption is a dim cream.
 
+### AD. Tonight, step 1: three rows, the corner switch, the Sounds and Ends sheet (added 2026-12-03, simulator-checked only)
+Sleep Home is the Tonight Home (`AppConfig.tonightHomeEnabled`, `docs/designs/TONIGHT-ROWS-AND-SHEET.md`,
+"As built"): the ring and orb, then three rows above the tab bar (Sounds, Listening, Ends), a quiet
+mode button top left, and one sheet for Sounds and Ends with two faders pinned under it. No
+mini-player on Sleep Home. The ring has its new look. It touches no audio code, but the Ends page
+starts and changes the sleep timer, so step 6 is a full timed night. Sleep mode, a Debug build
+installed over the last one (not from Xcode's run button), lights off, eyes adjusted, brightness as
+at night.
+
+1. **The rows at rest.** Open the app with nothing playing. ✅ Under the ring, three rows on
+   hairlines, the last about a thumb's width above the tab bar: "Sounds" with what Play would start
+   (your last mix, e.g. "Brown + Deep"), "Listening" with the episode you'd hear, "Up next: …",
+   "Choose an episode" or "Add a podcast", and "Ends" with "All night" or the ring's length ("45 min").
+   ✅ Labels dim, values cream, a dim chevron each; nothing amber; nothing brighter than the cream.
+   ✅ No Build mix, no "Resume · …" line under the orb, no mini-player, even with an episode loaded.
+2. **The rows playing.** Press the orb. ✅ Sounds names what plays; Listening shows the title cut
+   at its end and the time left in full ("Ship in a Bottle… · 58 min left"), or "paused"; Ends
+   counts down ("38 min left") once a minute, or says "With the episode" or "Sounds easing out".
+   ✅ Three seconds on, the rows fade with the rest of Home and come back on a tap. ✅ The scene
+   doesn't stutter or skip as the minutes change (the rows redraw alone).
+3. **The ring.** In a dark room, at arm's length. ✅ A dim track all the way round, easy to see but
+   dimmer than the labels. ✅ Eight short ticks inside it, longer at 12 o'clock and each half hour,
+   clear of the orb. ✅ An amber arc from 12 o'clock to the handle, its leading end a little
+   brighter; at All night no arc. ✅ The handle is a cream dot with an amber rim, about twice
+   today's size, and easy to grab; dim in the last ten minutes. Drag it: ✅ it sets the length as
+   before and Ends follows. Tap the veil once later on: ✅ the glance's ember looks like the
+   ring's arc, and its words match the Ends row ("38 min left"). If ticks and track together are
+   too much in the dark, note it here (the fallback is a dotted track).
+4. **The sheet over Home.** Tap Sounds. ✅ The sheet rises to half height; the ring and orb shrink
+   and lift so they sit whole above it, with sky around them. ✅ Tap the orb: it plays or pauses,
+   and the sheet stays. ✅ The ring can't be dragged while shrunk. Drag the sheet up: ✅ it covers
+   Home; down to half: ✅ the ring comes back whole. Close it by the xmark and by a swipe down: ✅ the
+   ring and orb grow back to their place.
+5. **The header and the faders.** ✅ "Sounds", "Listening", "Ends" across the top in one row,
+   the current page with a faint amber fill and cream words, the others dim; the xmark beside it.
+   ✅ Tap Ends, then Sounds: the page changes, no sideways swipe. ✅ "Overall volume" is pinned at
+   the bottom of each page, with its mute button; with an episode loaded "Podcast volume" sits
+   above it. ✅ Each moves its level as Home's master fader and the player's did; mute mutes.
+   Tap Listening in the header: ✅ the sheet closes and Now Playing opens (with nothing loaded, the
+   Podcasts tab).
+6. **The Sounds page.** ✅ Saved mixes as chips (the playing one with the faint amber fill), "Save
+   mix" at the end while a sound is on. ✅ The noise row titled with its sound ("Brown"), the
+   binaural row with its pick and a small "binaural beat". ✅ With a row off, its choices still
+   show; pick one and the row turns on and plays it. ✅ "Add sound" is cream. ✅ No Breathing,
+   Backdrop or podcast switch here. Long-press a mix chip: ✅ Rename and Delete.
+7. **The Ends page, and a timed night.** Tap Ends. ✅ The big value, one line saying what happens,
+   chips "All night", "15 min", "30 min", "45 min", "60 min", and "After this episode" while an
+   episode plays; the fader; one commit, never "Done" (none at all when nothing would change).
+   ✅ At half height, pick a length: the page scrolls so the commit sits just above the faders.
+   ✅ With a length running, its time left and "+15 min" beside it. Pick 15 min and commit: ✅ the
+   sheet closes, Ends counts down, the ring's arc shows it. Lock the phone. ✅ The sound fades over
+   the last minutes and stops at the end; the Live Activity agrees. In the last ten minutes, open
+   Ends: ✅ it says the length stays put while fading, with "+15 min" beside it.
+8. **The corner switch.** ✅ Top left, a dim moon on a faint disc, no amber. Tap it: ✅ a menu with
+   Sleep (ticked) and Focus. Pick Focus with sound playing: ✅ today's "Switch to Focus?" alert, with
+   "Stay in Sleep". ✅ Focus Home is as it was (Build mix, the Focus session button, its
+   mini-player), with the same corner button showing a bolt; back to Sleep from its menu.
+9. **The first-run card.** Delete and reinstall, or reset the first-run flag. ✅ "This is tonight"
+   in the band between the ring and the rows, with "Got it"; no "The sleep timer moved" note ever.
+   ✅ A start from the orb, a tap on any row, or a ring drag retires it.
+10. **Settings.** ✅ Settings ▸ Display has "Backdrop" (the scenes for the mode you're in) above
+    "Moving scenes"; picking one changes Home's sky. ✅ Settings ▸ Sleep has "Breathing exercise",
+    which opens the minute of breathing without starting the mix.
+11. **The veil.** Leave a playing session untouched with the sheet up: ✅ the veil waits while it's
+    up (step 2 closes an idle sheet). Close it and leave the phone: ✅ the veil drops a minute later.
+12. **Lock screen and AirPods.** ✅ Play, pause and skip from the lock screen and AirPods work as
+    before, and starting from them starts the ring's timer.
+13. **Large text.** Largest size. ✅ Each row stacks its label over its value; the ring is smaller;
+    if the rows still don't fit, they scroll; nothing is cut off or overlaps the tab bar.
+14. **VoiceOver and Voice Control.** ✅ Each row is one button: "Sounds, Brown and Deep. Opens
+    tonight's sounds."; Listening reads the whole title. ✅ The corner reads "Mode, Sleep". ✅ In the
+    sheet the pages read as buttons with the current one selected; the faders read "Podcast
+    volume" and "Overall volume". Voice Control: ✅ "Tap Sounds", "Tap Ends", "Tap Mode".
+
 ---
 
 ## Quick release checklist
