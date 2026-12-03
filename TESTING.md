@@ -1244,6 +1244,11 @@ after its timer: on 2026-12-01 it stayed from the 03:28 end to 07:15, because th
 the app ends every timer card, at launch too. When the sound stops with the phone locked, it
 hands the card to iOS to remove at the timer's end. Past its end, a card reads 0:00 "Timer ended".
 (§AD is Tonight step 1's, on its own branch.)
+The hand-off's cost is that after a pause with the phone locked, the card keeps counting but
+offers no "+15m" until you next open the app. Kept by decision on 2026-12-03, in the person's
+words: "keep b05e793".
+On the phone since 2026-12-03 08:42 EST: a Debug build of `28fe7d8`, a local merge of this branch
+(`8efb5e6`) with Tonight step 1 (`2f51d0d`, the same code as `afe1bc9`).
 
 Setup: a Debug build installed and opened from the home screen, not run from Xcode (the debugger
 keeps the app awake, which hides this bug). A mix only, no podcast (so no ambient tail). The
