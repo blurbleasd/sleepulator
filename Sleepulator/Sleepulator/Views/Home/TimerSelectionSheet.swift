@@ -43,6 +43,11 @@ struct TimerSelectionSheet: View {
     /// "15 min" chips, and "After this episode" as one of the choices instead of a button of its
     /// own (docs/designs/TONIGHT-ROWS-AND-SHEET.md, "Ends page").
     var embedded = false
+    /// A choice was made (a chip, or the fader let go). The Ends page scrolls the commit into sight
+    /// with it: at half height the commit sits below the fold, behind the pinned faders.
+    var onChoice: () -> Void = {}
+    /// The commit's scroll target, for `onChoice`.
+    static let commitID = "timerCommit"
     @AppStorage("timerMinutes") private var timerMinutes = 30.0
     /// The Ends page's "After this episode" is picked (embedded only).
     @State private var afterEpisode = false
@@ -200,7 +205,7 @@ struct TimerSelectionSheet: View {
                 // "After this episode"); moving it picks a length again.
                 VolumeBar(value: $timerMinutes, accent: pal.accent, range: 5...120, thumbColor: pal.text,
                           tapToSet: true, step: 5, onEditingChanged: { editing in
-                              if editing { afterEpisode = false }
+                              if editing { afterEpisode = false } else { onChoice() }
                           })
                     .padding(.horizontal, 40)
                     .opacity(allNight || episodeChosen ? 0.4 : 1)
@@ -286,6 +291,7 @@ struct TimerSelectionSheet: View {
                     }
                     .accessibilityHint(playing ? "" : allNight ? "Starts your mix with no timer" : "Starts your mix, then the timer")
                     .padding(.horizontal, 40)
+                    .id(Self.commitID)
                 }
 
                 // "End of episode" — only when a podcast with a known, finite length is loaded (so
@@ -331,6 +337,7 @@ struct TimerSelectionSheet: View {
         Button(action: {
             withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.85)) { action() }
             UISelectionFeedbackGenerator().selectionChanged()
+            onChoice()
         }) {
             Text(title)
                 .font(.app(.headline))

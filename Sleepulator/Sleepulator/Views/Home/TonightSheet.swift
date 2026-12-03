@@ -48,6 +48,7 @@ struct TonightSheet: View {
     let playAndStart: (_ minutes: Int?) -> Void
     /// The header's "Listening": Home closes this sheet and opens the player or the Podcasts tab.
     let openListening: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
@@ -57,19 +58,22 @@ struct TonightSheet: View {
                 .padding(.top, UI.xl)
                 .padding(.bottom, UI.sm)
 
-            ScrollView {
-                Group {
-                    switch page {
-                    case .sounds:
-                        TonightSoundsPage(audio: audio, mixStore: mixStore, pal: pal)
-                    case .ends:
-                        TonightEndsPage(audio: audio, sleepTimer: audio.sleepTimer, isPresented: $isPresented,
-                                        pal: pal, playAndStart: playAndStart)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    Group {
+                        switch page {
+                        case .sounds:
+                            TonightSoundsPage(audio: audio, mixStore: mixStore, pal: pal)
+                        case .ends:
+                            TonightEndsPage(audio: audio, sleepTimer: audio.sleepTimer, isPresented: $isPresented,
+                                            pal: pal, playAndStart: playAndStart,
+                                            onChoice: { revealCommit(proxy) })
+                        }
                     }
+                    .padding(.vertical, UI.md)
                 }
-                .padding(.vertical, UI.md)
+                .scrollBounceBehavior(.basedOnSize)
             }
-            .scrollBounceBehavior(.basedOnSize)
 
             Rectangle()
                 .fill(pal.text.opacity(0.10))
@@ -82,6 +86,17 @@ struct TonightSheet: View {
         .preferredColorScheme(.dark)
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { edge.top = $0 }
         .onDisappear { edge.top = nil }
+    }
+
+    /// At half height the Ends page's commit sits below the fold, behind the pinned faders, so a
+    /// pick showed no button to press. After a pick the page scrolls it into sight, on the next
+    /// pass: the pick may be what brings the commit into the tree.
+    private func revealCommit(_ proxy: ScrollViewProxy) {
+        DispatchQueue.main.async {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) {
+                proxy.scrollTo(TimerSelectionSheet.commitID, anchor: .bottom)
+            }
+        }
     }
 }
 
@@ -342,6 +357,8 @@ struct TonightEndsPage: View {
     @Binding var isPresented: Bool
     let pal: Palette
     let playAndStart: (_ minutes: Int?) -> Void
+    /// A choice was made: the sheet scrolls the commit into sight (`TimerSelectionSheet.onChoice`).
+    var onChoice: () -> Void = {}
 
     private var running: Bool { sleepTimer.timerRemaining > 0 || sleepTimer.inTail }
     private var locked: Bool {
@@ -391,7 +408,7 @@ struct TonightEndsPage: View {
                     .padding(.horizontal, UI.xxl)
             } else {
                 TimerSelectionSheet(audio: audio, isPresented: $isPresented, pal: pal,
-                                    playAndStart: playAndStart, embedded: true)
+                                    playAndStart: playAndStart, embedded: true, onChoice: onChoice)
             }
         }
     }
