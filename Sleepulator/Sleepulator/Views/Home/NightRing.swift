@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Pure geometry and rules for the night ring (unit-tested). The dial is 120 minutes around:
 /// 12 o'clock is 0 ("All night", no timer), lengths run clockwise and snap to 5.
-enum NightRingMath {
+nonisolated enum NightRingMath {
     static let dialMinutes = 120
     static let step = 5
 

@@ -3,7 +3,7 @@ import CoreGraphics
 /// How much the ring and orb shrink, and how far they lift, to sit whole above the half-height
 /// Tonight sheet (docs/designs/TONIGHT-ROWS-AND-SHEET.md, "The Tonight sheet"). Today's half
 /// sheets cover the lower third of the orb. Pure, so the tests pin it.
-enum TonightHeroFit {
+nonisolated enum TonightHeroFit {
     struct Fit: Equatable {
         var scale: CGFloat
         var dy: CGFloat

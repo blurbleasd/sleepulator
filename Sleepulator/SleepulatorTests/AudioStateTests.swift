@@ -6718,7 +6718,7 @@ final class TonightWordsTests: XCTestCase {
         XCTAssertEqual(TonightWords.soundsSpoken(["Brown", "Rain", "Ocean", "Deep"]), "Brown, Rain, Ocean and Deep")
     }
 
-    private func listening(_ title: String? = "Ship in a Bottle", _ phase: NowPlayingState.Phase = .playing,
+    private func listening(_ title: String? = "Ship in a Bottle", phase: NowPlayingState.Phase = .playing,
                            elapsed: Double = 0, duration: Double = 3600, speed: Double = 1,
                            next: String? = nil, empty: Bool = false) -> TonightWords.Listening {
         TonightWords.listening(loadedTitle: title, phase: phase, elapsed: elapsed, duration: duration,

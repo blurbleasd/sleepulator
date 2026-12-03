@@ -4,7 +4,7 @@ import Foundation
 /// VoiceOver, and the one phrase for time left ("38 min left") that the rows and the veil's glance
 /// share. Pure, so the tests pin it (docs/designs/TONIGHT-ROWS-AND-SHEET.md, "What each row can
 /// say").
-enum TonightWords {
+nonisolated enum TonightWords {
 
     // MARK: Time left
 
