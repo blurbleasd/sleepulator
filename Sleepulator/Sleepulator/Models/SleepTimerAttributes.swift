@@ -14,6 +14,10 @@ public struct SleepTimerAttributes: ActivityAttributes {
         /// Activity hides "+15m": bumping mid-tail would snap the faded bed to full volume —
         /// a wake-up — so the service also drops the intent (see bumpTimer()).
         var isInTail: Bool = false
+        /// The app handed this card to the system to remove at the timer's end: the sound stopped
+        /// with the app in the background, where it may sleep through the end. Ended, the card
+        /// can't change any more, so it offers no "+15m" (`SleepTimerService.handOffCard`).
+        var isHandedOff: Bool = false
     }
 
     public init() {}
@@ -26,13 +30,14 @@ extension SleepTimerAttributes.ContentState {
     /// `isEndOfEpisode`) must still decode in the new widget binary instead of dying on the
     /// lock screen. In an extension so the synthesized memberwise init and encode survive.
     public init(from decoder: Decoder) throws {
-        enum Keys: String, CodingKey { case timerRemaining, endDate, isEndOfEpisode, isInTail }
+        enum Keys: String, CodingKey { case timerRemaining, endDate, isEndOfEpisode, isInTail, isHandedOff }
         let c = try decoder.container(keyedBy: Keys.self)
         self.init(
             timerRemaining: try c.decode(TimeInterval.self, forKey: .timerRemaining),
             endDate: try c.decodeIfPresent(Date.self, forKey: .endDate),
             isEndOfEpisode: try c.decodeIfPresent(Bool.self, forKey: .isEndOfEpisode) ?? false,
-            isInTail: try c.decodeIfPresent(Bool.self, forKey: .isInTail) ?? false
+            isInTail: try c.decodeIfPresent(Bool.self, forKey: .isInTail) ?? false,
+            isHandedOff: try c.decodeIfPresent(Bool.self, forKey: .isHandedOff) ?? false
         )
     }
 }
@@ -48,7 +53,8 @@ struct SleepTimerCardFace: Equatable {
     /// The end it counts down to, or nil: the timer is over and the card reads 0:00.
     var countsDownTo: Date?
     var subtitle: String
-    /// "+15m" is offered: not for an episode's end, not in the ambient tail, not once it's over.
+    /// "+15m" is offered: not for an episode's end, not in the ambient tail, not on a card handed
+    /// to the system (it can't show the later end), not once it's over.
     var offersBump: Bool
 
     static let endedSubtitle = "Timer ended"
@@ -66,7 +72,7 @@ struct SleepTimerCardFace: Equatable {
         } else {
             subtitle = state.isEndOfEpisode ? "Stops when the episode ends" : "Audio fades out, then stops"
         }
-        offersBump = !state.isEndOfEpisode && !state.isInTail
+        offersBump = !state.isEndOfEpisode && !state.isInTail && !state.isHandedOff
     }
 }
 

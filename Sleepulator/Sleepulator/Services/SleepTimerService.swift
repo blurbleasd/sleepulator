@@ -89,6 +89,42 @@ enum UntimedNight {
     }
 }
 
+/// What the sleep timer's lock-screen card needs at a moment the app looks: the foreground, the
+/// background, or the sound stopping. Pure, so the rules are unit-tested.
+///
+/// Only a running app can end a card, and a silent app in the background is suspended within
+/// seconds. On 2026-12-01 the AirPods went at 02:59 with a timer due at 03:28; the app slept from
+/// then, and its card stayed on the lock screen until 07:15, when the app next ran. So a card
+/// whose app may sleep through the timer's end is handed to the system: ended, to be removed at
+/// that end (`ActivityUIDismissalPolicy.after`). Ended, it can't change any more: no "+15m", and
+/// no tail line if the sound comes back and runs into one. Back in the foreground with the timer
+/// still running, a fresh card goes up (which also gives one to a timer started from the lock
+/// screen, where iOS refuses a new card).
+enum SleepTimerCardRule {
+    enum Step: Equatable {
+        case keep
+        /// Put up a fresh card, ending any other first.
+        case putUp
+        /// End this run's card, to be removed at the timer's end.
+        case handOff
+        /// No timer runs, yet cards are listed: end them.
+        case clearLeftovers
+    }
+
+    /// - Parameters:
+    ///   - timerRunning: a timer runs and hasn't stopped yet.
+    ///   - cardUp: this run holds a card it can still update.
+    ///   - leftovers: the system lists a card that isn't this run's and that it hasn't ended.
+    ///   - playing: any sound plays (a playing app isn't suspended, and its timer stops on time).
+    ///   - appActive: the app is in the foreground, where iOS lets it put up a card.
+    static func step(timerRunning: Bool, cardUp: Bool, leftovers: Bool, playing: Bool,
+                     appActive: Bool) -> Step {
+        guard timerRunning else { return appActive && leftovers ? .clearLeftovers : .keep }
+        if appActive { return cardUp ? .keep : .putUp }
+        return cardUp && !playing ? .handOff : .keep
+    }
+}
+
 /// Terminal-stop guarantee, layered (know the boundary before "fixing" any one layer):
 /// 1. GCD wall-clock timer (1 Hz) — primary, but iOS may curtail it when backgrounded.
 /// 2. `backgroundTick()` — driven ~20×/s off the limiter RMS tap / AVPlayer observer; as long
@@ -210,6 +246,12 @@ final class SleepTimerService: ObservableObject {
     /// updated once ActivityKit has the end) doesn't end them again.
     private var cardsEnded: Set<String> = []
     #endif
+    /// Whether any sound plays now (the owner's state). Read when the card is looked at.
+    var isPlayingFn: () -> Bool = { false }
+    /// Whether the app is in the foreground now. Injectable for tests.
+    var isAppActiveFn: () -> Bool = { UIApplication.shared.applicationState == .active }
+    /// Runs a block on the next main-queue turn. Injectable, so a test runs it when it chooses.
+    var nextTurn: (@escaping () -> Void) -> Void = { DispatchQueue.main.async(execute: $0) }
 
     var stopAllFn: (() -> Void)?
     /// The terminal stop, reported before `stopAllFn`: whether it ended on the episode's own clock
@@ -523,6 +565,53 @@ final class SleepTimerService: ObservableObject {
         endEveryCard(why: "left up by an earlier run")
         #endif
     }
+
+    /// A timer runs that hasn't stopped yet.
+    private var timerRunning: Bool { kind != .none && !didFire && sleepTimerEnd != nil }
+
+    /// Looks at the card (`SleepTimerCardRule`). The app calls it on the foreground and the
+    /// background; `soundStopped` calls it when the sound stops in the background.
+    func reviewCard(appActive: Bool) {
+        #if canImport(ActivityKit)
+        let leftovers = cards.listed().contains { $0 != cardId && !cardsEnded.contains($0) }
+        switch SleepTimerCardRule.step(timerRunning: timerRunning, cardUp: cardId != nil, leftovers: leftovers,
+                                       playing: isPlayingFn(), appActive: appActive) {
+        case .keep:
+            break
+        case .putUp:
+            endEveryCard(why: "a fresh card in the foreground")
+            startLiveActivity()
+        case .handOff:
+            handOffCard()
+        case .clearLeftovers:
+            endEveryCard(why: "no timer runs")
+        }
+        #endif
+    }
+
+    /// The sound stopped (the session's stop edge). With the app in the background it may now be
+    /// suspended through the timer's end. One main-queue turn first: a stop that clears the timer
+    /// (Stop audio, the terminal stop) clears it right after the sound goes, and the card then
+    /// just ends.
+    func soundStopped() {
+        nextTurn { [weak self] in
+            guard let self, !self.isAppActiveFn() else { return }
+            self.reviewCard(appActive: false)
+        }
+    }
+
+    #if canImport(ActivityKit)
+    /// Ends this run's card to be removed at the timer's end, so it goes on time even if the app
+    /// is asleep then. It keeps counting down meanwhile, without "+15m" (`isHandedOff`).
+    private func handOffCard() {
+        guard let id = cardId, let end = sleepTimerEnd else { return }
+        cardId = nil
+        var state = cardState()
+        state.isHandedOff = true
+        Log.timer.notice("card: handed to the system, removed at the timer's end in \(Int(end.timeIntervalSinceNow), privacy: .public)s")
+        cards.end([id], ActivityContent(state: state, staleDate: end), removeAt: end)
+    }
+    #endif
 
     private func startLiveActivity() {
         #if canImport(ActivityKit)

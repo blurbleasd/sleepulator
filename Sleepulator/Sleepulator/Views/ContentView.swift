@@ -394,6 +394,9 @@ struct ContentView: View {
             // playing past the timer. No-op when nothing expired.
             if phase == .active {
                 audio.sleepTimer.reconcileIfExpired()
+                // A running timer gets a card it can update again (one handed to the system, or
+                // none: started from the lock screen); with no timer, a stray card is ended.
+                audio.sleepTimer.reviewCard(appActive: true)
                 tips.refreshPurchasesAllowed()
                 // A launch offline (bedtime in Airplane mode) left no tips: try again, or the card
                 // could wait for days of suspend and resume.
