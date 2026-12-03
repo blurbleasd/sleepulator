@@ -6638,3 +6638,227 @@ final class LogMessageTests: XCTestCase {
         XCTAssertTrue(text.contains("[audio] notice: marker \(marker) [link]"), String(text.suffix(400)))
     }
 }
+
+// MARK: - Tonight (docs/designs/TONIGHT-ROWS-AND-SHEET.md, step 1)
+
+/// What Home's three rows say, in words for VoiceOver too, and the one time-left phrase the rows
+/// and the veil's glance share.
+final class TonightWordsTests: XCTestCase {
+    func testTimeLeftIsOnePhraseThatNeverClaimsLessThanIsLeft() {
+        XCTAssertEqual(TonightWords.timeLeft(38 * 60), "38 min left")
+        XCTAssertEqual(TonightWords.timeLeft(37 * 60 + 1), "38 min left")
+        XCTAssertEqual(TonightWords.timeLeft(72 * 60), "1 hr 12 min left")
+        XCTAssertEqual(TonightWords.timeLeft(120 * 60), "2 hr left")
+        XCTAssertEqual(TonightWords.timeLeft(5), "1 min left")
+        XCTAssertEqual(TonightWords.timeLeft(.nan), "1 min left")
+    }
+
+    func testTimeLeftSpokenIsInWords() {
+        XCTAssertEqual(TonightWords.timeLeftSpoken(38 * 60), "38 minutes left")
+        XCTAssertEqual(TonightWords.timeLeftSpoken(30), "1 minute left")
+        XCTAssertEqual(TonightWords.timeLeftSpoken(60 * 60), "1 hour left")
+        XCTAssertEqual(TonightWords.timeLeftSpoken(90 * 60), "1 hour 30 minutes left")
+        XCTAssertEqual(TonightWords.timeLeftSpoken(121 * 60), "2 hours 1 minute left")
+    }
+
+    func testSoundNamesFollowTheLayering() {
+        XCTAssertEqual(TonightWords.soundNames(noiseOn: true, noise: "Brown", layers: ["Rain"],
+                                               binauralOn: true, binaural: "Deep"), ["Brown", "Rain", "Deep"])
+        // Layers only play with the bed.
+        XCTAssertEqual(TonightWords.soundNames(noiseOn: false, noise: "Brown", layers: ["Rain"],
+                                               binauralOn: true, binaural: "Deep"), ["Deep"])
+        XCTAssertEqual(TonightWords.soundNames(noiseOn: false, noise: "Brown", layers: [],
+                                               binauralOn: false, binaural: "Deep"), [])
+    }
+
+    func testSoundsRowNamesTwoThenCounts() {
+        XCTAssertEqual(TonightWords.sounds([]), "Off")
+        XCTAssertEqual(TonightWords.sounds(["Brown"]), "Brown")
+        XCTAssertEqual(TonightWords.sounds(["Brown", "Deep"]), "Brown + Deep")
+        XCTAssertEqual(TonightWords.sounds(["Brown", "Rain", "Deep"]), "Brown + Rain + 1 more")
+        XCTAssertEqual(TonightWords.sounds(["Brown", "Rain", "Ocean", "Deep"]), "Brown + Rain + 2 more")
+    }
+
+    func testSoundsSpokenNamesEverySound() {
+        XCTAssertEqual(TonightWords.soundsSpoken([]), "Off")
+        XCTAssertEqual(TonightWords.soundsSpoken(["Brown"]), "Brown")
+        XCTAssertEqual(TonightWords.soundsSpoken(["Brown", "Deep"]), "Brown and Deep")
+        XCTAssertEqual(TonightWords.soundsSpoken(["Brown", "Rain", "Ocean", "Deep"]), "Brown, Rain, Ocean and Deep")
+    }
+
+    private func listening(_ title: String? = "Ship in a Bottle", _ phase: NowPlayingState.Phase = .playing,
+                           elapsed: Double = 0, duration: Double = 3600, speed: Double = 1,
+                           next: String? = nil, empty: Bool = false) -> TonightWords.Listening {
+        TonightWords.listening(loadedTitle: title, phase: phase, elapsed: elapsed, duration: duration,
+                               speed: speed, nextTitle: next, libraryEmpty: empty)
+    }
+
+    func testListeningWithNothingLoaded() {
+        XCTAssertEqual(listening(nil, empty: true), .noShows)
+        XCTAssertEqual(listening(nil), .choose)
+        XCTAssertEqual(listening(nil, next: "Episode 4"), .upNext("Episode 4"))
+        // The queue's head beats an empty-library reading.
+        XCTAssertEqual(listening(nil, next: "Episode 4", empty: true), .upNext("Episode 4"))
+    }
+
+    func testListeningFollowsThePlayer() {
+        XCTAssertEqual(listening(phase: .ready), .loading)
+        XCTAssertEqual(listening(phase: .loading), .loading)
+        XCTAssertEqual(listening(phase: .failed), .failed)
+        XCTAssertEqual(listening(phase: .paused), .paused("Ship in a Bottle"))
+        XCTAssertEqual(listening(phase: .live), .live("Ship in a Bottle"))
+        XCTAssertEqual(listening(phase: .finished), .finished("Ship in a Bottle"))
+        XCTAssertEqual(listening(elapsed: 120, duration: 3600), .playing("Ship in a Bottle", left: 3480))
+    }
+
+    func testListeningTimeLeftIsAtThePlayingSpeed() {
+        XCTAssertEqual(listening(elapsed: 0, duration: 3600, speed: 1.5), .playing("Ship in a Bottle", left: 2400))
+        // A bad speed reads as 1×, and a position past the end as none left.
+        XCTAssertEqual(listening(elapsed: 0, duration: 600, speed: 0), .playing("Ship in a Bottle", left: 600))
+        XCTAssertEqual(listening(elapsed: 700, duration: 600), .playing("Ship in a Bottle", left: 0))
+    }
+
+    func testListeningValueKeepsTheDetailApartFromTheTitle() {
+        // The title is the part cut short, so the time left always shows.
+        XCTAssertEqual(TonightWords.listening(.playing("Ship in a Bottle", left: 58 * 60)),
+                       TonightWords.Value(title: "Ship in a Bottle", detail: "58 min left"))
+        XCTAssertEqual(TonightWords.listening(.paused("Ship")), TonightWords.Value(title: "Ship", detail: "paused"))
+        XCTAssertEqual(TonightWords.listening(.upNext("Episode 4")), TonightWords.Value(title: "Up next: Episode 4"))
+        XCTAssertEqual(TonightWords.listening(.noShows), TonightWords.Value(detail: "Add a podcast"))
+        XCTAssertEqual(TonightWords.listening(.choose), TonightWords.Value(detail: "Choose an episode"))
+        XCTAssertEqual(TonightWords.listening(.loading), TonightWords.Value(detail: "Loading…"))
+        XCTAssertEqual(TonightWords.listening(.failed), TonightWords.Value(detail: "Couldn't play"))
+    }
+
+    func testListeningSpokenSaysTheWholeTitle() {
+        let long = "A very long episode title that the row cuts short at its end"
+        XCTAssertEqual(TonightWords.listeningSpoken(.playing(long, left: 58 * 60)), "\(long), 58 minutes left")
+        XCTAssertEqual(TonightWords.listeningSpoken(.upNext("Episode 4")), "Up next, Episode 4")
+        XCTAssertEqual(TonightWords.listeningSpoken(.failed), NowPlayingState.failedCopy)
+        XCTAssertEqual(TonightWords.listeningSpoken(.loading), "Loading")
+    }
+
+    private func ends(_ remaining: TimeInterval = 0, tail: Bool = false, episode: Bool = false,
+                      playing: Bool = false, length: Double = 0) -> String {
+        TonightWords.ends(remaining: remaining, inTail: tail, endOfEpisode: episode, playing: playing,
+                          lengthMinutes: length)
+    }
+
+    func testEndsRowAtRestSaysTheRingsLength() {
+        XCTAssertEqual(ends(), "All night")
+        XCTAssertEqual(ends(length: 45), "45 min")
+        XCTAssertEqual(ends(length: 120), "120 min")
+        XCTAssertEqual(ends(length: 3), "All night")       // under the ring's 5 is All night
+        XCTAssertEqual(ends(length: .nan), "All night")    // a restored backup can hold anything
+    }
+
+    func testEndsRowWhilePlaying() {
+        // Playing with no timer is honestly All night, whatever the ring keeps for the next Play.
+        XCTAssertEqual(ends(playing: true, length: 45), "All night")
+        XCTAssertEqual(ends(38 * 60, playing: true, length: 45), "38 min left")
+        XCTAssertEqual(ends(38 * 60, episode: true, playing: true), "With the episode")
+        XCTAssertEqual(ends(0, tail: true, playing: true), "Sounds easing out")
+        // A paused countdown still has its time left.
+        XCTAssertEqual(ends(38 * 60), "38 min left")
+    }
+
+    func testEndsSpokenIsInWords() {
+        XCTAssertEqual(TonightWords.endsSpoken(remaining: 0, inTail: false, endOfEpisode: false,
+                                               playing: false, lengthMinutes: 45), "45 minutes")
+        XCTAssertEqual(TonightWords.endsSpoken(remaining: 0, inTail: false, endOfEpisode: false,
+                                               playing: false, lengthMinutes: 90), "1 hour 30 minutes")
+        XCTAssertEqual(TonightWords.endsSpoken(remaining: 38 * 60, inTail: false, endOfEpisode: false,
+                                               playing: true, lengthMinutes: 0), "38 minutes left")
+        XCTAssertEqual(TonightWords.endsSpoken(remaining: 0, inTail: false, endOfEpisode: false,
+                                               playing: true, lengthMinutes: 45), "All night")
+    }
+
+    func testGlanceUsesTheRowsWords() {
+        XCTAssertEqual(TonightWords.glance(remaining: 38 * 60, inTail: false, endOfEpisode: false, playing: true),
+                       "38 min left")
+        XCTAssertEqual(TonightWords.glance(remaining: 0, inTail: false, endOfEpisode: false, playing: true),
+                       "All night")
+        // On a black screen there's no "Ends" label beside it.
+        XCTAssertEqual(TonightWords.glance(remaining: 600, inTail: false, endOfEpisode: true, playing: true),
+                       "Ends with the episode")
+        XCTAssertEqual(TonightWords.glance(remaining: 0, inTail: true, endOfEpisode: false, playing: true),
+                       "Sounds easing out")
+        XCTAssertEqual(TonightWords.glance(remaining: 600, inTail: false, endOfEpisode: false, playing: false),
+                       "Sounds off")
+    }
+}
+
+/// The ring's tick marks: one every 15 minutes, longer on the half hours, inside the track and
+/// clear of the orb.
+final class NightRingTicksTests: XCTestCase {
+    func testEightTicksOneEveryQuarterHour() {
+        let ticks = NightRingMath.ticks
+        XCTAssertEqual(ticks.map(\.minutes), [0, 15, 30, 45, 60, 75, 90, 105])
+        XCTAssertEqual(ticks.filter(\.long).map(\.minutes), [0, 30, 60, 90])
+    }
+
+    func testTicksPointWhereTheirMinutesAre() {
+        let ticks = NightRingMath.ticks
+        XCTAssertEqual(ticks[0].angle, 0, accuracy: 1e-9)                // 12 o'clock
+        XCTAssertEqual(ticks[2].angle, .pi / 2, accuracy: 1e-9)          // 30 min at 3 o'clock
+        XCTAssertEqual(ticks[4].angle, .pi, accuracy: 1e-9)              // 60 min at 6 o'clock
+        // The drag reads each tick's angle back as its own minutes.
+        for t in ticks { XCTAssertEqual(NightRingMath.minutes(forAngle: t.angle), t.minutes) }
+    }
+
+    func testTicksSitInsideTheArcAndClearOfTheOrb() {
+        let r = (NightRing.ringSize - NightRing.line) / 2
+        let short = NightRingMath.tickSpan(long: false, trackRadius: r)
+        let long = NightRingMath.tickSpan(long: true, trackRadius: r)
+        for span in [short, long] {
+            XCTAssertLessThan(span.outer, r - NightRing.line / 2)               // never under the arc
+            XCTAssertGreaterThan(span.inner, OrbButton.discDiameter / 2)       // never on the orb
+            XCTAssertLessThan(span.inner, span.outer)
+        }
+        XCTAssertEqual(short.outer, long.outer)
+        XCTAssertLessThan(long.inner, short.inner)   // the half hours reach further in
+    }
+}
+
+/// The ring and orb shrink and lift to sit whole above the half-height Tonight sheet.
+final class TonightHeroFitTests: XCTestCase {
+    /// The ring's 250 pt slot centred at y 370, under a corner button ending at 103 (a 6.3" phone).
+    private let hero = CGRect(x: 76, y: 245, width: 250, height: 250)
+    private let top: CGFloat = 103
+
+    func testNoSheetLeavesTheHeroAlone() {
+        XCTAssertEqual(TonightHeroFit.fit(hero: hero, top: top, sheetTop: nil), .identity)
+    }
+
+    func testASheetBelowTheHeroLeavesItAlone() {
+        XCTAssertEqual(TonightHeroFit.fit(hero: hero, top: top, sheetTop: 600), .identity)
+    }
+
+    func testTheHalfSheetShrinksAndLiftsItWhole() {
+        let sheetTop: CGFloat = 437
+        let fit = TonightHeroFit.fit(hero: hero, top: top, sheetTop: sheetTop)
+        XCTAssertEqual(fit.scale, TonightHeroFit.preferredScale, accuracy: 1e-9)
+        let half = hero.height * fit.scale / 2, mid = hero.midY + fit.dy
+        XCTAssertLessThanOrEqual(mid + half, sheetTop - TonightHeroFit.gap + 1e-9)   // whole above the sheet
+        XCTAssertGreaterThanOrEqual(mid - half, top + TonightHeroFit.gap - 1e-9)     // clear of the corner
+        XCTAssertLessThan(fit.dy, 0)
+    }
+
+    func testATightRoomShrinksItFurtherButNeverPastTheFloor() {
+        let small = CGRect(x: 62, y: 160, width: 250, height: 250)   // a 4.7" phone
+        let sheetTop: CGFloat = 250
+        let fit = TonightHeroFit.fit(hero: small, top: 64, sheetTop: sheetTop)
+        XCTAssertLessThan(fit.scale, TonightHeroFit.preferredScale)
+        XCTAssertGreaterThanOrEqual(fit.scale, TonightHeroFit.minScale)
+        let half = small.height * fit.scale / 2, mid = small.midY + fit.dy
+        XCTAssertLessThanOrEqual(mid + half, sheetTop - TonightHeroFit.gap + 1e-9)
+        XCTAssertGreaterThanOrEqual(mid - half, 64 + TonightHeroFit.gap - 1e-9)
+    }
+
+    func testTheFullHeightSheetCoversItInstead() {
+        // No room even at the floor: the sheet covers the hero, which isn't squeezed into the
+        // status bar.
+        XCTAssertEqual(TonightHeroFit.fit(hero: hero, top: top, sheetTop: 60), .identity)
+        XCTAssertEqual(TonightHeroFit.fit(hero: hero, top: top, sheetTop: 200), .identity)
+    }
+}

@@ -78,6 +78,38 @@ enum NightRingMath {
     static func storable(_ minutes: Int) -> Double { Double(max(0, min(dialMinutes, minutes))) }
 
     static func spoken(minutes: Int) -> String { minutes == 0 ? "All night" : "\(minutes) minutes" }
+
+    // MARK: Ticks
+
+    /// One tick on the dial: its minutes, its angle (radians clockwise from 12 o'clock), and
+    /// whether it's a long one.
+    struct Tick: Equatable {
+        let minutes: Int
+        let angle: Double
+        let long: Bool
+    }
+
+    static let tickEvery = 15
+
+    /// One tick every 15 minutes, eight round the two-hour dial, the ones at 12 o'clock and on each
+    /// half hour a little longer. No numbers: while dragging, the centre already shows the minutes.
+    static var ticks: [Tick] {
+        stride(from: 0, to: dialMinutes, by: tickEvery).map { m in
+            Tick(minutes: m, angle: fraction(forMinutes: Double(m)) * 2 * .pi, long: m % 30 == 0)
+        }
+    }
+
+    /// Room between a tick's outer end and the track's centre line: clear of the arc's stroke.
+    static let tickInset: CGFloat = 6
+    static let shortTick: CGFloat = 5
+    static let longTick: CGFloat = 9
+
+    /// Where a tick starts and ends, as distances from the centre: just inside the track (and the
+    /// arc drawn on it), pointing at the centre, clear of the orb's disc.
+    static func tickSpan(long: Bool, trackRadius: CGFloat) -> (inner: CGFloat, outer: CGFloat) {
+        let outer = trackRadius - tickInset
+        return (outer - (long ? longTick : shortTick), outer)
+    }
 }
 
 /// The night ring around the Sleep orb: the night-length setting and, while a timer runs, the

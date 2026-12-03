@@ -28,6 +28,13 @@ enum AppConfig {
     /// (`AudioEngine.leaveHiddenFocus`). For that hide, return `AppInfo.isUITestRun` here: the UI
     /// tests then still cover Focus's layout and readout.
     static var focusModeEnabled: Bool { true }
+
+    /// Whether Sleep Home is Tonight: three rows (Sounds, Listening, Ends) under the ring, a corner
+    /// mode button, and one Tonight sheet (docs/designs/TONIGHT-ROWS-AND-SHEET.md, step 1). On by
+    /// default. The old Sleep Home (Build mix, the night line, the layer pills, the mix drawer and
+    /// timer sheet for Sleep, the mini-player on Sleep Home) stays in the code and compiles, so it
+    /// is this one line away; both go once the new Home has held for a week of nights.
+    static var tonightHomeEnabled: Bool { true }
 }
 
 /// Network reachability as its own tiny observable, so views that only care about online/offline
