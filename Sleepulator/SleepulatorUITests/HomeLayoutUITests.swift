@@ -4,6 +4,8 @@ import XCTest
 /// measured at runtime (`HomeView.homeClearance`), so only a real layout can catch it going wrong:
 /// on iOS 26 the row once sat entirely under the "Nothing playing" bar in Focus, which left the
 /// Pomodoro with no way to start (its only control is that row's "Focus session" button).
+/// Sleep Home is the Tonight one (`AppConfig.tonightHomeEnabled`): three rows above the tab bar
+/// and no mini-player; the mode is picked from the corner button's menu.
 final class HomeLayoutUITests: XCTestCase {
 
     @MainActor
@@ -19,16 +21,11 @@ final class HomeLayoutUITests: XCTestCase {
         addTeardownBlock { @MainActor in Self.leaveInSleep(app) }
 
         // Focus from either start state: a no-op when the last run left the app in Focus.
-        let focusMode = app.buttons["Focus mode"]
-        XCTAssertTrue(focusMode.waitForExistence(timeout: 15), "No mode switcher on Home")
+        XCTAssertTrue(app.buttons["modeMenu"].waitForExistence(timeout: 15), "No mode button on Home")
         let session = app.buttons["Start focus session"]
         // This is often the run's first tap, and CI once lost it: Sleep still selected, no alert,
-        // and the screen never moved. Check the switch took and go round again, like the taps
-        // below. Another tap on Focus while in Focus does nothing.
-        for _ in 0..<3 where !session.exists {
-            focusMode.tap()
-            if session.waitForExistence(timeout: 5) { break }
-        }
+        // and the screen never moved. `pickMode` checks each tap took and goes round again.
+        XCTAssertTrue(app.pickMode("Focus"), "Couldn't switch Home to Focus")
 
         // An exact label: on a fresh install the first-run tip is a button that says "Build mix" too.
         let buildMix = app.buttons["Build mix"]
@@ -105,29 +102,27 @@ final class HomeLayoutUITests: XCTestCase {
         // Checked and gone round like the Focus switch above: a lost tap here failed the bar check
         // below for a reason that had nothing to do with the bar. The session is stopped, so no
         // confirm comes up.
-        let sleepMode = app.buttons["Sleep mode"]
-        for _ in 0..<3 where !(sleepMode.exists && sleepMode.isSelected) {
-            if sleepMode.exists { sleepMode.tap() }
-            _ = waitUntil(timeout: 3) { sleepMode.exists && sleepMode.isSelected }
-        }
+        app.pickMode("Sleep")
         guard let barTop else { return XCTFail("No mini-player in Focus after the session") }
         XCTAssertTrue(barTapActed, "A tap on the mini-player in Focus did nothing: it didn't reach the bar")
 
-        // Sleep Home at rest: the bar fades out and leaves the tree, and Build mix drops into the spot
-        // it held. ContentView keeps the bar's last measurement while it's out; Home must not use it.
-        // Value: protects=Sleep at rest drops the Focus bar and its room, Build mix takes its spot;
+        // Sleep Home: the bar fades out and leaves the tree, and Tonight's rows sit low, about 24 pt
+        // above the tab bar, in the spot it held. ContentView keeps the bar's last measurement while
+        // it's out; Home must not use it.
+        // Value: protects=Sleep drops the Focus bar and its room, the rows take its spot;
         // fails_when=the bar fades but stays in the tree, or Home keeps room for the held measurement;
-        // why_new=no test checks Home's row once the bar is gone; seam=none
-        XCTAssertTrue(waitUntil(timeout: 5) { !miniPlayer.exists && buildMix.frame.maxY > barTop }, """
-            Sleep Home at rest kept the mini-player or its room: bar exists \(miniPlayer.exists), \
-            Build mix \(buildMix.frame), the bar's top was \(barTop)
+        // why_new=no test checks Home's rows once the bar is gone; seam=none
+        let ends = app.buttons["tonightEnds"]
+        XCTAssertTrue(waitUntil(timeout: 5) { !miniPlayer.exists && ends.exists && ends.frame.maxY > barTop }, """
+            Sleep Home kept the mini-player or its room: bar exists \(miniPlayer.exists), \
+            Ends row \(ends.frame), the bar's top was \(barTop)
             """)
-        XCTAssertTrue(buildMix.isHittable, "Build mix is covered where the mini-player was")
+        XCTAssertTrue(ends.isHittable, "The Ends row is covered where the mini-player was")
     }
 
     /// The tip card (TS-2; design D3, D13, D16). DEBUG-only seams (EV-2) supply three test products
     /// and make the card due, so the test never waits on StoreKit or the clock. It sits in the
-    /// coachmark band above Build mix, its two answers are separate buttons, Home's controls stay
+    /// coachmark band above Tonight's rows, its two answers are separate buttons, Home's controls stay
     /// hittable, and "No thanks" takes it out of the hierarchy.
     /// Value: protects=the card fits the band without blocking Home; fails_when=the card leaves the
     /// band or covers a control, or "No thanks" only hides it; why_new=no UI test shows the card;
@@ -142,21 +137,21 @@ final class HomeLayoutUITests: XCTestCase {
                                "-tipCardSpent", "<false/>", "-tippedOnThisPhone", "<false/>"]
         app.launch()
 
-        let sleepMode = app.buttons["Sleep mode"]
-        XCTAssertTrue(sleepMode.waitForExistence(timeout: 15), "No mode switcher on Home")
-        sleepMode.tap()
+        let modeMenu = app.buttons["modeMenu"]
+        XCTAssertTrue(modeMenu.waitForExistence(timeout: 15), "No mode button on Home")
+        XCTAssertTrue(app.pickMode("Sleep"), "Couldn't switch Home to Sleep")
 
         let leaveTip = app.buttons["Leave a tip"]
         let noThanks = app.buttons["No thanks"]
-        let buildMix = app.buttons["Build mix"]
+        let sounds = app.buttons["tonightSounds"]
         XCTAssertTrue(leaveTip.waitForExistence(timeout: 10), "The tip card didn't show on Sleep Home")
         XCTAssertTrue(noThanks.exists, "\"No thanks\" isn't its own button")
-        XCTAssertTrue(buildMix.waitForExistence(timeout: 5), "No Build mix button")
-        XCTAssertTrue(buildMix.isHittable, "The tip card covers Build mix")
-        XCTAssertTrue(sleepMode.isHittable, "The tip card clipped the mode switcher out of the hit test")
+        XCTAssertTrue(sounds.waitForExistence(timeout: 5), "No Sounds row")
+        XCTAssertTrue(sounds.isHittable, "The tip card covers the Sounds row")
+        XCTAssertTrue(modeMenu.isHittable, "The tip card clipped the mode button out of the hit test")
         XCTAssertTrue(leaveTip.isHittable && noThanks.isHittable, "The card's answers aren't hittable")
-        XCTAssertLessThanOrEqual(leaveTip.frame.maxY, buildMix.frame.minY,
-                                 "The card isn't in the band above Build mix: \(leaveTip.frame) vs \(buildMix.frame)")
+        XCTAssertLessThanOrEqual(leaveTip.frame.maxY, sounds.frame.minY,
+                                 "The card isn't in the band above the rows: \(leaveTip.frame) vs \(sounds.frame)")
 
         // CI's simulators sometimes drop a synthesized tap: check the effect and go round again.
         for _ in 0..<3 where leaveTip.exists {
@@ -165,11 +160,11 @@ final class HomeLayoutUITests: XCTestCase {
         }
         XCTAssertTrue(leaveTip.waitForNonExistence(timeout: 5),
                       "The tip card stayed in the hierarchy after \"No thanks\"")
-        XCTAssertTrue(buildMix.isHittable, "Build mix is covered after the card left")
+        XCTAssertTrue(sounds.isHittable, "The Sounds row is covered after the card left")
     }
 
     /// The card's main answer (design D5, D6): "Leave a tip" opens the sheet with the three tips,
-    /// and closing the sheet spends the card, so it leaves the hierarchy and Build mix takes taps
+    /// and closing the sheet spends the card, so it leaves the hierarchy and the rows take taps
     /// again. The same DEBUG-only seams as the test above; under them the spend stays in memory for
     /// this run, so nothing persists.
     /// Value: protects=the card's main answer opens the three tips and closing the sheet spends
@@ -187,14 +182,13 @@ final class HomeLayoutUITests: XCTestCase {
                                "-tipCardSpent", "<false/>", "-tippedOnThisPhone", "<false/>"]
         app.launch()
 
-        let sleepMode = app.buttons["Sleep mode"]
-        XCTAssertTrue(sleepMode.waitForExistence(timeout: 15), "No mode switcher on Home")
-        sleepMode.tap()
+        XCTAssertTrue(app.buttons["modeMenu"].waitForExistence(timeout: 15), "No mode button on Home")
+        XCTAssertTrue(app.pickMode("Sleep"), "Couldn't switch Home to Sleep")
 
         let leaveTip = app.buttons["Leave a tip"]
-        let buildMix = app.buttons["Build mix"]
+        let sounds = app.buttons["tonightSounds"]
         XCTAssertTrue(leaveTip.waitForExistence(timeout: 10), "The tip card didn't show on Sleep Home")
-        XCTAssertTrue(buildMix.waitForExistence(timeout: 5), "No Build mix button")
+        XCTAssertTrue(sounds.waitForExistence(timeout: 5), "No Sounds row")
 
         // A tip row's label is its name and price ("Small tip, $0.99").
         func tipRow(_ name: String) -> XCUIElement {
@@ -220,13 +214,13 @@ final class HomeLayoutUITests: XCTestCase {
         XCTAssertTrue(smallTip.waitForNonExistence(timeout: 5), "Close didn't close the tip sheet")
         XCTAssertTrue(leaveTip.waitForNonExistence(timeout: 5),
                       "The tip card stayed in the hierarchy after its sheet closed")
-        XCTAssertTrue(buildMix.isHittable, "Build mix is covered after the sheet closed")
+        XCTAssertTrue(sounds.isHittable, "The Sounds row is covered after the sheet closed")
     }
 
-    /// Sleep Home at rest (nothing loaded) hides the mini-player, and hidden must mean gone from
-    /// the accessibility tree: faded to opacity 0 it stayed there on iOS 26, over Build mix.
-    /// And Home's controls must all take a tap: the night ring's accessibility shape once became
-    /// Home's whole frame, and XCUITest called everything outside the ring unhittable.
+    /// Sleep Home hides the mini-player (the Listening row stands in for it), and hidden must mean
+    /// gone from the accessibility tree: faded to opacity 0 it stayed there on iOS 26, over Home's
+    /// bottom row. And Home's controls must all take a tap: the night ring's accessibility shape
+    /// once became Home's whole frame, and XCUITest called everything outside the ring unhittable.
     @MainActor
     func testSleepHomeAtRestHasNoMiniPlayer() {
         continueAfterFailure = false
@@ -236,26 +230,29 @@ final class HomeLayoutUITests: XCTestCase {
         app.launchArguments = ["-ambientMotion", "<false/>", "-uiTestIsolated", "<true/>"]
         app.launch()
 
-        // Sleep from either start state. A fresh launch has no episode loaded. Checked and gone
-        // round like the Focus test's switches: from Focus, a lost tap left the bar up and failed
-        // the tree check below. The effect is re-read before each tap, so a late one isn't doubled.
-        let sleepMode = app.buttons["Sleep mode"]
-        XCTAssertTrue(sleepMode.waitForExistence(timeout: 15), "No mode switcher on Home")
-        for _ in 0..<3 where !sleepMode.isSelected {
-            sleepMode.tap()
-            _ = waitUntil(timeout: 3) { sleepMode.isSelected }
-        }
-        XCTAssertTrue(sleepMode.isSelected, "Couldn't switch Home to Sleep")
+        // Sleep from either start state. Checked and gone round like the Focus test's switches:
+        // from Focus, a lost tap left the bar up and failed the tree check below.
+        let modeMenu = app.buttons["modeMenu"]
+        XCTAssertTrue(modeMenu.waitForExistence(timeout: 15), "No mode button on Home")
+        XCTAssertTrue(app.pickMode("Sleep"), "Couldn't switch Home to Sleep")
 
-        // An exact label: on a fresh install the first-run tip is a button that says "Build mix" too.
-        let buildMix = app.buttons["Build mix"]
+        // Tonight's three rows, by their identifiers (their labels are "Sounds", "Listening", "Ends").
+        let rows = ["tonightSounds", "tonightListening", "tonightEnds"].map { app.buttons[$0] }
+        let ends = rows[2]
         let miniPlayer = app.descendants(matching: .any)["miniPlayer"]
-        XCTAssertTrue(buildMix.waitForExistence(timeout: 5), "No Build mix button")
+        XCTAssertTrue(ends.waitForExistence(timeout: 5), "No Ends row")
         // Coming from Focus, the bar fades out over ~1 s.
         XCTAssertTrue(miniPlayer.waitForNonExistence(timeout: 5),
                       "The hidden mini-player is still in the accessibility tree on Sleep Home")
-        XCTAssertTrue(buildMix.isHittable, "Build mix is covered")
-        XCTAssertTrue(sleepMode.isHittable, "The mode switcher is clipped out of Home's hit test")
+        for row in rows {
+            XCTAssertTrue(row.exists && row.isHittable, "\(row.identifier) is missing or covered")
+        }
+        XCTAssertTrue(modeMenu.isHittable, "The mode button is clipped out of Home's hit test")
+        // In order, top to bottom, and above the tab bar.
+        let tabBar = app.tabBars.firstMatch
+        XCTAssertTrue(rows[0].frame.maxY <= rows[1].frame.minY + 1 && rows[1].frame.maxY <= rows[2].frame.minY + 1,
+                      "The rows aren't stacked Sounds, Listening, Ends: \(rows.map(\.frame))")
+        XCTAssertLessThanOrEqual(ends.frame.maxY, tabBar.frame.minY, "The Ends row runs under the tab bar")
 
         // Off Home it comes back: Podcasts always shows it.
         // A loaded simulator sometimes loses a synthesized tap on the tab bar: dead on target, the
@@ -274,7 +271,6 @@ final class HomeLayoutUITests: XCTestCase {
         // Value: protects=on Podcasts the bar sits above the tab bar, uncovered at its hit point;
         // fails_when=the bar's wrapper or insertion misplaces it or something covers it;
         // why_new=only existence was checked; seam=none
-        let tabBar = app.tabBars.firstMatch
         XCTAssertTrue(waitUntil(timeout: 5) { miniPlayer.frame.maxY <= tabBar.frame.minY },
                       "The mini-player isn't above the tab bar: bar \(miniPlayer.frame), tab bar \(tabBar.frame)")
         XCTAssertTrue(miniPlayer.isHittable, "The mini-player on Podcasts is covered at its hit point")
@@ -290,10 +286,10 @@ final class HomeLayoutUITests: XCTestCase {
             _ = waitUntil(timeout: 3) { sleepTab.isSelected }
         }
         XCTAssertTrue(sleepTab.isSelected, "Couldn't go back to the Sleep tab")
-        XCTAssertTrue(buildMix.waitForExistence(timeout: 5), "No Build mix button back on Sleep Home")
+        XCTAssertTrue(ends.waitForExistence(timeout: 5), "No Ends row back on Sleep Home")
         XCTAssertTrue(miniPlayer.waitForNonExistence(timeout: 5),
                       "The mini-player stayed in the accessibility tree after returning to Sleep Home")
-        XCTAssertTrue(buildMix.isHittable, "Build mix is covered after returning to Sleep Home")
+        XCTAssertTrue(ends.isHittable, "The Ends row is covered after returning to Sleep Home")
     }
 
     /// Puts the app back in Sleep for the tests that follow (the unit tests hosted in this app read
@@ -303,19 +299,18 @@ final class HomeLayoutUITests: XCTestCase {
     @MainActor
     private static func leaveInSleep(_ app: XCUIApplication) {
         guard app.state == .runningForeground else { return }
-        let close = app.buttons["Close"]   // any sheet's xmark: Now Playing, Build mix
+        let close = app.buttons["Close"]   // any sheet's xmark: Now Playing, Build mix, Tonight
         let homeTab = app.tabBars.buttons.matching(NSPredicate(format: "label IN %@", ["Focus", "Sleep"])).firstMatch
         let wake = app.buttons["Show controls"]
         let stop = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Stop focus session")).firstMatch
         let confirm = app.alerts.buttons["Switch to Sleep"]
-        let sleep = app.buttons["Sleep mode"]
-        for _ in 0..<3 where !(sleep.exists && sleep.isSelected) {
+        for _ in 0..<3 where app.homeMode != "Sleep" {
             if confirm.exists { confirm.tap(); _ = confirm.waitForNonExistence(timeout: 3); continue }
             if close.exists { close.tap(); _ = close.waitForNonExistence(timeout: 3) }
             if homeTab.exists, !homeTab.isSelected { homeTab.tap() }
             if wake.exists { wake.tap() }
             if stop.exists { stop.tap() }
-            if sleep.waitForExistence(timeout: 3), !sleep.isSelected { sleep.tap() }
+            app.pickMode("Sleep")
             _ = confirm.waitForExistence(timeout: 1)
         }
     }
@@ -329,5 +324,40 @@ final class HomeLayoutUITests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.25))
         }
         return condition()
+    }
+}
+
+/// The corner mode button (`ModeCornerButton`): Home's mode, and picking one from its menu. Shared
+/// by the UI test classes.
+extension XCUIApplication {
+    /// The mode Home is in, read off the first tab, which is named for it ("Sleep" or "Focus").
+    var homeMode: String? {
+        if tabBars.buttons["Sleep"].exists { return "Sleep" }
+        if tabBars.buttons["Focus"].exists { return "Focus" }
+        return nil
+    }
+
+    /// Picks `mode` ("Sleep" or "Focus") from the corner button's menu. CI drops synthesized taps,
+    /// so each tap checks it took and goes round again. Stops at a confirm (a live session), for
+    /// the caller to answer. True once Home is in `mode`.
+    @MainActor @discardableResult
+    func pickMode(_ mode: String) -> Bool {
+        let corner = buttons["modeMenu"]
+        // The other mode's name is the menu's alone: the first tab is named for the current one.
+        let item = descendants(matching: .any).matching(NSPredicate(format: "label == %@", mode)).firstMatch
+        for _ in 0..<3 where homeMode != mode {
+            if alerts.firstMatch.exists { return false }
+            if !item.exists {
+                guard corner.waitForExistence(timeout: 5) else { return false }
+                corner.tap()
+                _ = item.waitForExistence(timeout: 3)
+            }
+            if item.exists { item.tap() }
+            let deadline = Date().addingTimeInterval(3)
+            while Date() < deadline, homeMode != mode, !alerts.firstMatch.exists {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+            }
+        }
+        return homeMode == mode
     }
 }

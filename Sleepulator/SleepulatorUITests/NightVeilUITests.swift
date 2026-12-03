@@ -61,8 +61,8 @@ final class NightVeilUITests: XCTestCase {
         let veil = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label == %@", Self.veilLabel)).firstMatch
 
-        XCTAssertTrue(app.buttons["Sleep mode"].waitForExistence(timeout: 15), "No Sleep Home")
-        // The last touch is the mixer's close: the veil's delay runs from there.
+        XCTAssertTrue(app.buttons["tonightSounds"].waitForExistence(timeout: 15), "No Sleep Home")
+        // The last touch is the sheet's close: the veil's delay runs from there.
         startNoiseFromTheMixer(app)
 
         // Sleep's controls fade 3 s into a session: that wake layer proves the session is live
@@ -174,9 +174,8 @@ final class NightVeilUITests: XCTestCase {
         addTeardownBlock { @MainActor in Self.leaveInSleep(app) }
 
         // Focus from either start state, as HomeLayoutUITests does (and back to Sleep at the end).
-        let focusMode = app.buttons["Focus mode"]
-        XCTAssertTrue(focusMode.waitForExistence(timeout: 15), "No mode switcher on Home")
-        focusMode.tap()
+        XCTAssertTrue(app.buttons["modeMenu"].waitForExistence(timeout: 15), "No mode button on Home")
+        XCTAssertTrue(app.pickMode("Focus"), "Couldn't switch Home to Focus")
         XCTAssertTrue(app.buttons["Start focus session"].waitForExistence(timeout: 5), "Not in Focus")
 
         let status = app.staticTexts.matching(
@@ -210,7 +209,7 @@ final class NightVeilUITests: XCTestCase {
 
         // Leave the app in Sleep: the unit tests run hosted in this same app and read its
         // persisted mode, so a run after this one must not start out in Focus.
-        app.buttons["Sleep mode"].tap()
+        XCTAssertTrue(app.pickMode("Sleep"), "Couldn't switch Home back to Sleep")
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Start focus session"].exists, "Still in Focus at the end")
     }
@@ -222,20 +221,30 @@ final class NightVeilUITests: XCTestCase {
         guard app.state == .runningForeground else { return }
         let wake = app.buttons["Show controls"]
         if wake.exists { wake.tap() }
-        let sleep = app.buttons["Sleep mode"]
-        if sleep.waitForExistence(timeout: 3), !sleep.isSelected { sleep.tap() }
+        app.pickMode("Sleep")
     }
 
-    /// Starts sound from the mixer's noise switch, then closes the mixer. Not the orb: the orb
-    /// resumes the saved "Last Night" mix, which on a test simulator can be a podcast episode that
-    /// won't load (then nothing plays). The switch always starts the generative bed.
+    /// Starts sound from the mixer's noise switch, then closes the mixer: in Sleep the Tonight
+    /// sheet's Sounds page (from the Sounds row), in Focus the Build mix drawer. Not the orb: the
+    /// orb resumes the saved "Last Night" mix, which on a test simulator can be a podcast episode
+    /// that won't load (then nothing plays). The switch always starts the generative bed.
     @MainActor
     private func startNoiseFromTheMixer(_ app: XCUIApplication) {
-        let buildMix = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Build mix")).firstMatch
-        XCTAssertTrue(buildMix.waitForExistence(timeout: 5), "No Build mix button")
-        buildMix.tap()
-
+        let tonight = app.homeMode != "Focus"
         let noise = app.switches.matching(NSPredicate(format: "label IN %@", Self.noiseNames)).firstMatch
+        if tonight {
+            let sounds = app.buttons["tonightSounds"]
+            XCTAssertTrue(sounds.waitForExistence(timeout: 5), "No Sounds row")
+            // Gone round like every tap that matters here (CI drops synthesized taps).
+            for _ in 0..<3 where !noise.exists {
+                if sounds.exists { sounds.tap() }
+                _ = noise.waitForExistence(timeout: 3)
+            }
+        } else {
+            let buildMix = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Build mix")).firstMatch
+            XCTAssertTrue(buildMix.waitForExistence(timeout: 5), "No Build mix button")
+            buildMix.tap()
+        }
         XCTAssertTrue(noise.waitForExistence(timeout: 5), "No noise switch in the mixer")
         // A slow CI simulator sometimes drops a synthesized tap on the switch (it never moves, on
         // target, enabled and hittable), so go round again, a different way in: a tap, a drag
@@ -267,12 +276,22 @@ final class NightVeilUITests: XCTestCase {
         }
         XCTAssertTrue(on, "The noise switch didn't turn on")
 
-        // Close the mixer: drag its header to the bottom edge (a quick swipe there doesn't).
-        let header = app.staticTexts["Your mix"]
-        XCTAssertTrue(header.exists, "No mixer header")
-        header.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
-        XCTAssertTrue(waitUntil(timeout: 5) { !header.exists }, "The mixer didn't close")
+        if tonight {
+            // Close the sheet by its xmark, checked and gone round.
+            let close = app.buttons["Close"]
+            for _ in 0..<3 where noise.exists {
+                if close.exists { close.tap() }
+                _ = waitUntil(timeout: 3) { !noise.exists }
+            }
+            XCTAssertFalse(noise.exists, "The Tonight sheet didn't close")
+        } else {
+            // Close the mixer: drag its header to the bottom edge (a quick swipe there doesn't).
+            let header = app.staticTexts["Your mix"]
+            XCTAssertTrue(header.exists, "No mixer header")
+            header.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+            XCTAssertTrue(waitUntil(timeout: 5) { !header.exists }, "The mixer didn't close")
+        }
         // Playing: the orb offers Pause, or (Sleep, 3 s on) the controls have already faded.
         let pause = app.buttons["Pause all audio"], wake = app.buttons["Show controls"]
         XCTAssertTrue(waitUntil(timeout: 3) { pause.exists || wake.exists }, "The noise switch started no session")
