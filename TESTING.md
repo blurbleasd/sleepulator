@@ -1167,7 +1167,7 @@ switcher-less Home. A Debug build installed over the last one, not from Xcode's 
 4. **Nothing else reaches Focus.** Lock-screen controls, the Resume widget, the Siri shortcuts
    and a restore from a backup made in Focus: ✅ each leaves the app in Sleep.
 
-### AC. The brightness pass: titles, the app's switch, the show page at night (added 2026-12-01, simulator-checked only)
+### AC. The brightness pass: titles, the app's switch, the show page at night (added 2026-12-01; reported passed on the phone 2026-12-02, steps not itemised)
 Nothing the app draws should be brighter than its own cream text (`docs/designs/BRIGHTNESS-PASS.md`).
 The app now draws every title in the mode's text colour and every switch itself
 (`PaletteSwitchStyle`); in Sleep a show's page dims its artwork and uses the ember button; the
@@ -1176,9 +1176,12 @@ levels, 0 to 255; the cream text is 229): a switch's knob went from 255 to 218 w
 off, a show page's artwork from 255 to 202, the titles from 255 to 229 or under, and a show page's
 average from 35.8 to 32.8, then 32.0 once its episode rows lost their thumbnails (step 5). Still
 white, because the system draws them: the status bar, idle tab icons, the back button, the search
-field's glyph. None of this was looked at on a phone, and the
-simulator ran iOS 26.5 while the phone runs iOS 27: step 2 is the one most likely to differ.
-Sleep mode, lights off, eyes adjusted, brightness as at night.
+field's glyph. The simulator ran iOS 26.5 while the phone runs iOS 27: step 2 is the one most
+likely to differ. Sleep mode, lights off, eyes adjusted, brightness as at night.
+
+On the phone: on 2026-12-02 the user reported "brightness passes" for the Debug build of `585476c`
+(the device-pass log has the entry). That is all they said. They didn't say which of the steps
+below they looked at, so no step is marked as checked.
 
 1. **On and off in the dark.** Settings. ✅ An on switch (cream knob at the right, copper track) and
    an off switch (dim knob at the left, dim track) are easy to tell apart at arm's length, by place
@@ -1254,3 +1257,4 @@ Sleep mode, lights off, eyes adjusted, brightness as at night.
 | 2026-10-12 | iPhone 16 Pro (ProMotion) / iOS not recorded | §V.1, §V.3 (informal); §V.4 partial (under 25 min) | ✅ Look only, not the full §V pass. The first cut read "a mountain map, but 1-dimensional"; after the layered relief (`582be55`): "has depth now". The drift felt calm and it was fine to work beside. Debug build of `claude/screensaver-concepts-23f53c`. Owed: §V.2, §V.4 (a full 25-minute block), §V.5 and §V.6. |
 | 2026-10-20 | iPhone 16 Pro (ProMotion) / iOS 27.0.1 | §3I step 7 | ✅ Pass. A Focus session's Live Activity stays up on the Lock Screen and in the Dynamic Island; Stop ends it; a restart, and a start after a force-quit, leave just the new one up. Debug build of `claude/goofy-roentgen-40078e` (`25fe7a5`). |
 | 2026-11-27, 2026-11-28 (two nights) | iPhone 16 Pro / iOS 27.2.1 | §3C and §Z.5 (informal); §Z.2 in passing | ✅ Sound held both nights; the person reported no notable issues. The verdicts and logs were copied off the phone by cable on 2026-11-29. Build: `1888be6` (Focus hidden, the same code as `main` `a6743f0`), the last install on record, not re-checked. Podcast with a 120 min night ring and the 60 min tail; Soften loud moments set to follow the mode, so it was on, not the limiter-off baseline planned. **Night 1** (22:56–01:56): `terminal stop: duration timer fade complete`, verdict timer + clean. Woken at 02:19, resumed from the lock screen: a new 120 min timer, two interruptions with `.ended` that came back, tail at 04:19, AirPods out at 04:53 paused it, recorded as interrupted. **Night 2** (22:55–01:56): an interruption 40 s in with no `.ended`, the podcast resumed by a person 74 s later, then played to the timer (tail 00:55, fade complete 01:55). But the journal recorded only 41 s, "interrupted": with the bed's switches on, the podcast's restart isn't a session edge, so the pause held and lapsed at 30 min. **Seen:** the log files kept writing while locked (00:55, 01:56). 7 lines say the tap missed its 1.5 s track-load window (`night limiter off … for this stream`). 4 were the gapless preload, and play() attached the tap in time after it. 3 were real misses, each the first stream after a launch or an idle stretch (11-27 14:43, 11-27 22:56, 11-28 07:49), so night 1's first episode played with no limiter. The window is 6 s since then (`trackLoadTimeoutSeconds`), and the preload no longer logs a miss. A timer started from the lock screen has no Live Activity (`Target is not foreground`). One `setActive(true) failed [resumeIfNeeded]` came during an interruption, with nothing after it. |
+| 2026-12-02 (reported) | iPhone 16 Pro / iOS not recorded | §AC as a whole; steps not itemised | ✅ Reported, in the user's words: "brightness passes". That is all they said: not which of §AC's steps they looked at, nor whether it was in the dark. No step is ticked on their behalf. Debug build of `585476c` on `claude/brightness-pass-120b61` (the brightness pass, the thumbnail-free episode rows, and under them the silent-podcast fix `2d978d1`), installed over the last one on 2026-12-01 at about 23:10. The report came through the planning session, not first-hand to the session that built it. |

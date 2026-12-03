@@ -2,8 +2,9 @@
 
 **Status:** design brief, confirmed by the user on 2026-11-30. Built on 2026-12-01 on the branch
 `claude/brightness-pass-120b61` (local commits, checked in the simulator only): see "As built" at
-the end. On the phone since the evening of 2026-12-01 (a Debug build of `585476c`); the night check
-there, `TESTING.md` §AC, hasn't been run. It touches no audio and doesn't depend
+the end. On the phone since the evening of 2026-12-01 (a Debug build of `585476c`); on 2026-12-02
+the user reported "brightness passes" there, without saying which steps of `TESTING.md` §AC they
+looked at. It touches no audio and doesn't depend
 on Tonight, so it can ride with any install; the plan has it after the glance.
 **Source:** the whole-app critique of 2026-11-29, third priority issue: system chrome outshines the
 palette. Product record: `PRODUCT.md`. What iOS allows was checked on 2026-11-29: see "Checked for
@@ -193,3 +194,17 @@ Three things beyond the request:
 - VoiceOver gives a combined element one hint, so the failed download's "try again from Episode
   options" is now part of the row's hint. A download's percentage isn't spoken on the row any more
   (the row's value is Unplayed, In progress or Played).
+
+### On the phone (2026-12-02)
+
+The Debug build of `585476c` (this pass, the thumbnail-free rows, and the silent-podcast fix
+`2d978d1` under them) went onto the iPhone on 2026-12-01 at about 23:10. On 2026-12-02 the user
+reported, in their words, "brightness passes". They didn't say which steps of `TESTING.md` §AC
+they looked at, so none is recorded as checked; the entry is in that file's device-pass log.
+
+Still not known first-hand: how the "Settings" and "Podcasts" titles sit on iOS 27. The build was
+only ever seen on an iOS 26.5 simulator, and the 11.5 pt of room above the large title was measured
+there.
+
+Nothing is pushed. The audio fix this branch sits on is on PR #54; how the brightness work lands
+is the user's call.
