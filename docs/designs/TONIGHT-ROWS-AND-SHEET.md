@@ -466,7 +466,12 @@ their fonts, brightness and stray details are not the design.
 ## As built: step 1 (2026-12-03)
 
 Built from main at `805c78e` (PR #55 merged), behind `AppConfig.tonightHomeEnabled` (on). Where the
-build differs from the text above, and why. Simulator-checked only (iOS 26.5, test-audit-iPhone).
+build differs from the text above, and why. Simulator-checked (iOS 26.5, test-audit-iPhone).
+
+**On the phone since 2026-12-03, 07:12 EST:** a Debug build of `afe1bc9` (the branch tip),
+installed over the brightness build (`585476c`, all of it in main) with the library, queue, mixes,
+saved places, settings and night records in place (the same 49 data files before and after). Not
+yet looked at there: TESTING.md §AD is owed.
 
 - **Listening's values.** As the table, plus two it didn't list: a live stream reads "Title… ·
   live", and an episode played to its end and still loaded reads "Title… · finished". Up next is
