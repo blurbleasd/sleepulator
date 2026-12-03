@@ -70,7 +70,11 @@ struct ContentView: View {
     // (and move Home's controls) under the user's thumb.
     // `loadedEpisode` (published, and what the bar itself shows), not `hasLoadedEpisode` (whether
     // the AVPlayer holds an item, false for a moment during a load or a pipeline rebuild).
-    private var miniPlayerShownOnHome: Bool { audio.focusMode || audio.loadedEpisode != nil }
+    // On the Tonight Home (AppConfig.tonightHomeEnabled) Sleep Home never shows it: the Listening
+    // row names the episode and opens the player, and the orb is the one play button.
+    private var miniPlayerShownOnHome: Bool {
+        audio.focusMode || (!AppConfig.tonightHomeEnabled && audio.loadedEpisode != nil)
+    }
     private var miniPlayerHidden: Bool {
         homeScreensaver || (selectedTab == 0 && !miniPlayerShownOnHome)
     }
@@ -203,6 +207,7 @@ struct ContentView: View {
                          orbCenter: $orbCenter, tipCardDue: tipCardDue, morningLine: morningLine,
                          onLeaveTip: { showTipSheet = true },
                          onTipCardDeclined: { spendTipCard(); refreshAsks() },
+                         openNowPlaying: { showNowPlaying = true },
                          onTipCardShown: markTipCardShown)
                     // Home reserves the bar's room only when the bar shows on Home (not on Sleep
                     // Home at rest). The screensaver fade doesn't count: HomeView freezes it.
@@ -502,7 +507,8 @@ struct ContentView: View {
             tipCardShownToday: sameDay(tipCardShownOn, now),
             tipCardShowing: SessionGuards.tipCardShowing(
                 onHomeTab: selectedTab == 0, focusMode: audio.focusMode, hasCompletedFirstRun: hasCompletedFirstRun,
-                hasSeenNightRingTip: hasSeenNightRingTip, tipCardDue: tipCardDue, sessionActive: sessionBusy),
+                hasSeenNightRingTip: hasSeenNightRingTip, tipCardDue: tipCardDue, sessionActive: sessionBusy,
+                tonight: AppConfig.tonightHomeEnabled),
             playing: sessionBusy, veilDown: nightDimmed, now: now, lastNightEnd: lastNightEnd) else { return }
         ratingAskedVersion = AppInfo.version
         ratingAskedOn = now.timeIntervalSince1970
@@ -524,6 +530,11 @@ private struct VeilGlance: View {
     let pal: Palette
 
     private var text: String {
+        // The Tonight Home says time left the way its Ends row does ("38 min left").
+        if AppConfig.tonightHomeEnabled {
+            return TonightWords.glance(remaining: sleepTimer.timerRemaining, inTail: sleepTimer.inTail,
+                                       endOfEpisode: sleepTimer.isEndOfEpisode, playing: playing)
+        }
         guard playing else { return "Sounds off" }
         return NightLine.timerText(remaining: sleepTimer.timerRemaining, inTail: sleepTimer.inTail,
                                    endOfEpisode: sleepTimer.isEndOfEpisode, playing: true,

@@ -194,10 +194,11 @@ extension SessionGuards {
     /// night-ring note ahead of it. A due card waiting behind those, or on another tab, isn't
     /// showing, so it never holds the rating back.
     static func tipCardShowing(onHomeTab: Bool, focusMode: Bool, hasCompletedFirstRun: Bool,
-                               hasSeenNightRingTip: Bool, tipCardDue: Bool, sessionActive: Bool) -> Bool {
+                               hasSeenNightRingTip: Bool, tipCardDue: Bool, sessionActive: Bool,
+                               tonight: Bool = false) -> Bool {
         onHomeTab && CoachmarkContent.current(focusMode: focusMode, hasCompletedFirstRun: hasCompletedFirstRun,
                                               hasSeenNightRingTip: hasSeenNightRingTip, tipCardDue: tipCardDue,
-                                              sessionActive: sessionActive) == .tip
+                                              sessionActive: sessionActive, tonight: tonight) == .tip
     }
 
     /// Whether the tip card is due on Sleep Home. It waits (never lapses) while anything plays,

@@ -2873,6 +2873,38 @@ final class CoachmarkContentTests: XCTestCase {
     func testNoTipsInFocus() {
         XCTAssertNil(CoachmarkContent.current(focusMode: true, hasCompletedFirstRun: false, hasSeenNightRingTip: false))
         XCTAssertNil(CoachmarkContent.current(focusMode: true, hasCompletedFirstRun: true, hasSeenNightRingTip: false))
+        XCTAssertNil(CoachmarkContent.current(focusMode: true, hasCompletedFirstRun: false, hasSeenNightRingTip: false,
+                                              tonight: true))
+    }
+
+    // MARK: The Tonight Home (docs/designs/TONIGHT-ROWS-AND-SHEET.md, "The first-run card")
+
+    func testTonightHomeHasItsOwnFirstRunCard() {
+        XCTAssertEqual(CoachmarkContent.current(focusMode: false, hasCompletedFirstRun: false, hasSeenNightRingTip: false,
+                                                tonight: true), .tonight)
+        let card = CoachmarkContent.tonight
+        XCTAssertEqual(card.title, "This is tonight")
+        XCTAssertEqual(card.message, "Tap the orb to start it. Tap a line to change the sounds, what you listen to, or when it ends.")
+        XCTAssertEqual(card.briefMessage, "Tap the orb to start. Tap a line to change it.")
+        XCTAssertFalse(card.message.contains("Build mix"), "Tonight's Home has no Build mix")
+        XCTAssertFalse(card.pointsDown)
+    }
+
+    func testTonightHomeDropsTheNightRingNote() {
+        // Its words name Build mix, and it was for people who used the app before the ring.
+        XCTAssertNil(CoachmarkContent.current(focusMode: false, hasCompletedFirstRun: true, hasSeenNightRingTip: false,
+                                              tonight: true))
+        // So a due tip card isn't held behind it.
+        XCTAssertEqual(CoachmarkContent.current(focusMode: false, hasCompletedFirstRun: true, hasSeenNightRingTip: false,
+                                                tipCardDue: true, tonight: true), .tip)
+        XCTAssertTrue(SessionGuards.tipCardShowing(onHomeTab: true, focusMode: false, hasCompletedFirstRun: true,
+                                                   hasSeenNightRingTip: false, tipCardDue: true, sessionActive: false,
+                                                   tonight: true))
+    }
+
+    func testAStartFromRestRetiresTheTonightCard() {
+        XCTAssertTrue(CoachmarkContent.startRetiresFirstRun(showing: .tonight, beginsFromRest: true))
+        XCTAssertFalse(CoachmarkContent.startRetiresFirstRun(showing: .tonight, beginsFromRest: false))
     }
 }
 

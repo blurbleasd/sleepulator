@@ -31,6 +31,8 @@ struct HomeView: View {
     var onLeaveTip: () -> Void = {}
     /// "No thanks" on the card: spent for good (design D6).
     var onTipCardDeclined: () -> Void = {}
+    /// The Listening row with an episode loaded: ContentView opens today's Now Playing sheet.
+    var openNowPlaying: () -> Void = {}
     /// The card actually rendered: the day it counts as shown (no rating ask that day).
     var onTipCardShown: () -> Void = {}
     /// Closing Build mix or the timer sheet is a natural break, where a rating may be asked
@@ -47,6 +49,17 @@ struct HomeView: View {
     @State private var isPlayPressed = false
     @State private var showBreathing = false
     @State private var showMix = false
+    /// The Tonight sheet (Sleep Home with `AppConfig.tonightHomeEnabled`), and the page it opens on.
+    @State private var showTonight = false
+    @State private var tonightPage: TonightPage = .sounds
+    /// Where the Tonight sheet's top edge is: held, not observed, so only the hero's frame moves
+    /// with the sheet (`TonightHeroFrame`), never Home or its Metal backdrop.
+    @State private var tonightEdge = TonightSheetEdge()
+    /// The ring's slot at rest (global), and the bottom of the corner row above it: what the hero
+    /// fits between when the sheet is up.
+    @State private var heroSlot: CGRect = .zero
+    @State private var heroTop: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// Opt-in ~1-minute breathing wind-down before a Sleep session starts.
     @AppStorage("breathingOnRamp") private var breathingOnRamp = false
     @State private var showOnRamp = false
@@ -178,7 +191,7 @@ struct HomeView: View {
     }
     private var assistiveTechRunning: Bool { voiceOverOn || switchControlOn }
     private var presentingFromHome: Bool {
-        showMix || showTimerActionSheet || showBreathing || showOnRamp || nowPlayingPresented
+        showMix || showTonight || showTimerActionSheet || showBreathing || showOnRamp || nowPlayingPresented
             || modeSwitchRequest != nil
             // A ring drag is interaction too: the 3 s Sleep fade must never pull the chrome (and
             // its hit testing) out from under a finger that's still setting the night.
@@ -207,7 +220,8 @@ struct HomeView: View {
     private var currentTip: CoachmarkContent? {
         CoachmarkContent.current(focusMode: audio.focusMode, hasCompletedFirstRun: hasCompletedFirstRun,
                                  hasSeenNightRingTip: hasSeenNightRingTip,
-                                 tipCardDue: tipCardDue, sessionActive: sessionActive)
+                                 tipCardDue: tipCardDue, sessionActive: sessionActive,
+                                 tonight: tonight)
     }
 
     private var chromeLift: EdgeInsets {
@@ -242,6 +256,86 @@ struct HomeView: View {
     }
 
     var pal: Palette { Palette(focusMode: audio.focusMode) }
+
+    /// Sleep Home is the Tonight one: three rows, the corner switch and the Tonight sheet
+    /// (docs/designs/TONIGHT-ROWS-AND-SHEET.md). Focus keeps its own Home.
+    private var tonight: Bool { AppConfig.tonightHomeEnabled && !audio.focusMode }
+
+    /// The ring and orb's size at rest: smaller at the accessibility text sizes, so the rows keep
+    /// their room on a small phone.
+    private var heroBase: CGFloat { typeSize.isAccessibilitySize ? 0.7 : 1 }
+
+    /// What the Sounds row names: the sounds playing, or at rest the ones Play would start
+    /// (`resolveBegin`: the last mix, else the first bed, else the noise bed).
+    private var tonightSoundNames: [String] {
+        if audio.isAnythingPlaying {
+            let layers = audio.extraLayers.filter { !($0.muted ?? false) }.map { SoundNames.noise($0.type) }
+            return TonightWords.soundNames(noiseOn: audio.noiseOn, noise: SoundNames.noise(audio.noiseType),
+                                           layers: layers, binauralOn: audio.binauralOn,
+                                           binaural: SoundNames.binaural(audio.binauralPreset))
+        }
+        if let mix = mixStore.lastMix, mix.noiseOn || mix.binauralOn || mix.podcastUrl != nil {
+            let layers = (mix.extraLayers ?? []).filter { !($0.muted ?? false) }
+                .map { resumeDisplayName(noise: $0.type) }
+            return TonightWords.soundNames(noiseOn: mix.noiseOn, noise: resumeDisplayName(noise: mix.noiseType),
+                                           layers: layers, binauralOn: mix.binauralOn,
+                                           binaural: resumeDisplayName(binaural: mix.binauralPreset))
+        }
+        return TonightWords.soundNames(noiseOn: true, noise: SoundNames.noise(audio.noiseType), layers: [],
+                                       binauralOn: !hasStartedFirstSession,
+                                       binaural: SoundNames.binaural(audio.binauralPreset))
+    }
+
+    /// A row tapped: Sounds and Ends open their page of the Tonight sheet; Listening opens the
+    /// player, or the Podcasts tab with nothing loaded (its own page is step 2).
+    private func openRow(_ row: TonightRowKind) {
+        switch row {
+        case .sounds: openTonight(.sounds)
+        case .ends: openTonight(.ends)
+        case .listening:
+            retireFirstRunTip()   // the card's ask was "tap a line"
+            openListening()
+        }
+    }
+
+    private func openTonight(_ page: TonightPage) {
+        retireFirstRunTip()   // the card's ask was "tap a line"
+        tonightPage = page
+        showTonight = true
+    }
+
+    /// The Listening row, or the sheet's "Listening": today's Now Playing sheet with an episode
+    /// loaded, else the Podcasts tab. From the sheet it waits for the sheet to close (ContentView's
+    /// sheet can't present over Home's, and a tab switch under it would leave it up).
+    private func openListening() {
+        let open: () -> Void = audio.loadedEpisode != nil ? openNowPlaying : { selectedTab = 1 }
+        if showTonight {
+            afterMixSheet = open
+            showTonight = false
+        } else {
+            open()
+        }
+    }
+
+    private var tonightRows: some View {
+        TonightRows(audio: audio, soundNames: tonightSoundNames, playing: audio.isAnythingPlaying,
+                    lengthMinutes: NightRingMath.sanitized(nightLength), pal: pal, open: openRow)
+    }
+
+    /// The corner row, top left: the mode button and nothing else. Always 44 pt tall, so the ring
+    /// sits in the same place whether or not Focus is offered.
+    private var cornerRow: some View {
+        HStack(spacing: 0) {
+            if AppConfig.focusModeEnabled {
+                ModeCornerButton(focusMode: audio.focusMode, pal: pal, onSelect: requestMode)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(height: 44)
+        .padding(.leading, UI.md)
+        .padding(.top, 6)
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { heroTop = $0 }
+    }
 
     /// Spacing in the orb's stack (orb, night line, pills). The veil's glance places its line from it.
     static let heroSpacing: CGFloat = 20
@@ -370,6 +464,9 @@ struct HomeView: View {
         if showMix {
             afterMixSheet = present
             showMix = false
+        } else if showTonight {
+            afterMixSheet = present
+            showTonight = false
         } else {
             present()
         }
@@ -378,6 +475,11 @@ struct HomeView: View {
     /// The timer options sheet, from the night line, the ring's VoiceOver action or the orb's menu.
     private func openTimerOptions() {
         if !hasSeenNightRingTip { hasSeenNightRingTip = true }   // they found the timer
+        if tonight {
+            // The Ends page: the timer sheet lives there now.
+            if showTonight { tonightPage = .ends } else { openTonight(.ends) }
+            return
+        }
         presentAfterMix { showTimerActionSheet = true }
     }
 
@@ -495,27 +597,32 @@ struct HomeView: View {
             // "Build mix" control that opens the full mixer in a drawer. Everything detailed
             // is deliberately tucked away.
             VStack(spacing: 0) {
-                // No switcher while Focus is hidden (AppConfig.focusModeEnabled): Home is Sleep's
-                // alone, and the orb settles to the middle of the room the switcher left.
-                if AppConfig.focusModeEnabled {
-                    ModeSwitcher(focusMode: audio.focusMode, pal: pal,
-                                 quiet: !audio.focusMode && (sessionActive || audio.sleepTimer.timerRemaining > 0),
-                                 onSelect: requestMode)
-                        // An alert, not a confirmation dialog: iOS 26 draws that as a popover and drops
-                        // its cancel button, which left one red "Switch to Focus" on a dark screen. An
-                        // alert always shows the way back ("Stay in Sleep"), and nothing here is red:
-                        // the switch is reversible, and red is the loudest light in the room at 2am.
-                        .alert(modeSwitchTitle,
-                               isPresented: Binding(get: { modeSwitchRequest != nil },
-                                                    set: { if !$0 { modeSwitchRequest = nil } }),
-                               presenting: modeSwitchRequest) { request in
-                            Button(request.warning.confirm) { applyMode(request.toFocus) }
-                            Button(request.warning.cancel, role: .cancel) {}
-                        } message: { request in
-                            Text(request.warning.message)
-                        }
-                        .padding(.horizontal, 40)
-                        .padding(.top, 6)
+                // The corner mode button (both modes) on the Tonight Home; the old switcher without
+                // it. No switcher while Focus is hidden (AppConfig.focusModeEnabled): Home is
+                // Sleep's alone.
+                Group {
+                    if AppConfig.tonightHomeEnabled {
+                        cornerRow
+                    } else if AppConfig.focusModeEnabled {
+                        ModeSwitcher(focusMode: audio.focusMode, pal: pal,
+                                     quiet: !audio.focusMode && (sessionActive || audio.sleepTimer.timerRemaining > 0),
+                                     onSelect: requestMode)
+                            .padding(.horizontal, 40)
+                            .padding(.top, 6)
+                    }
+                }
+                // An alert, not a confirmation dialog: iOS 26 draws that as a popover and drops
+                // its cancel button, which left one red "Switch to Focus" on a dark screen. An
+                // alert always shows the way back ("Stay in Sleep"), and nothing here is red:
+                // the switch is reversible, and red is the loudest light in the room at 2am.
+                .alert(modeSwitchTitle,
+                       isPresented: Binding(get: { modeSwitchRequest != nil },
+                                            set: { if !$0 { modeSwitchRequest = nil } }),
+                       presenting: modeSwitchRequest) { request in
+                    Button(request.warning.confirm) { applyMode(request.toFocus) }
+                    Button(request.warning.cancel, role: .cancel) {}
+                } message: { request in
+                    Text(request.warning.message)
                 }
 
                 if let note = audio.playbackNote {
@@ -550,6 +657,49 @@ struct HomeView: View {
                                             pal: pal,
                                             idleStatus: statusText(),
                                             layers: activeLayers)
+                    } else if tonight {
+                        // The ring and orb in a fixed slot: measured at rest, so when the Tonight
+                        // sheet is up the frame inside can shrink and lift them whole above it
+                        // (TonightHeroFit) without the slot, or Home, moving. No long-press menu:
+                        // the Ends row is the way to the timer's options.
+                        Color.clear
+                            .frame(width: NightRing.frameSize * heroBase, height: NightRing.frameSize * heroBase)
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rect in
+                                heroSlot = rect
+                                orbCenter = CGPoint(x: rect.midX, y: rect.midY)
+                            }
+                            .overlay {
+                                TonightHeroFrame(edge: tonightEdge, slot: heroSlot, top: heroTop, baseScale: heroBase) {
+                                    ZStack {
+                                        OrbButton(audio: audio, pal: pal, tap: heroTap,
+                                                  paused: audio.ambientScreensaver || scenesFrozen,
+                                                  idleStatus: statusText())
+                                            .anchorPreference(key: CoachmarkAnchorKey.self, value: .bounds) { [.orb: $0] }
+                                        // Shrunk over the sheet, it shows the length and can't be
+                                        // dragged: the Ends page sets it then.
+                                        NightRing(sleepTimer: audio.sleepTimer, pal: pal,
+                                                  playing: audio.isAnythingPlaying,
+                                                  lengthMinutes: nightLengthBinding,
+                                                  dragging: $ringDragging,
+                                                  openOptions: openTimerOptions,
+                                                  adjustable: !showTonight)
+                                    }
+                                    .frame(width: NightRing.frameSize, height: NightRing.frameSize)
+                                }
+                            }
+
+                        // The morning line keeps its rule (at rest, mornings only), between the ring
+                        // and the rows; a card in the band takes the morning instead.
+                        if activeLayers.isEmpty, let morningLine, currentTip == nil {
+                            MorningReadbackLine(line: morningLine, pal: pal)
+                                .opacity(ringDragging ? 0 : 1)
+                                .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: ringDragging)
+                                .transition(.opacity)
+                        }
+
+                        // "+15m" as the fade is about to cut the night off, until the glance has its
+                        // own (TONIGHT-ROWS-AND-SHEET.md, step 1).
+                        BumpTimerButton(sleepTimer: audio.sleepTimer, pal: pal)
                     } else {
                         // Freeze the orb's breath whenever it isn't visible: the chrome has
                         // faded to the screensaver (opacity 0 below) OR the screen is occluded/
@@ -612,6 +762,20 @@ struct HomeView: View {
 
                 Spacer()
 
+                if tonight {
+                    // Tonight's three rows, anchored to the bottom about 24 pt above the tab bar
+                    // (Sleep Home has no mini-player now). Never capped: at large text the ring
+                    // shrinks first (`heroBase`), then the rows scroll. Laid out ahead of the
+                    // spacers, so they're offered all the room left before they scroll.
+                    ViewThatFits(in: .vertical) {
+                        tonightRows
+                        ScrollView { tonightRows }
+                            .scrollBounceBehavior(.basedOnSize)
+                    }
+                    .layoutPriority(1)
+                    .anchorPreference(key: CoachmarkAnchorKey.self, value: .bounds) { [.mixRow: $0] }
+                    .padding(.bottom, 24 + homeClearance)
+                } else {
                 VStack(spacing: 6) {
                     if audio.focusMode {
                         // Side by side when they fit; stacked at large text sizes, where the row
@@ -636,6 +800,7 @@ struct HomeView: View {
                 // insets, so it holds through the screensaver and can't feed back into itself.
                 .padding(.bottom, 16 + homeClearance)
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: homeClearance)
+                }
             }
             // First-run coachmark: a single dismissible card pointing down at "Build mix" so a new
             // user discovers the layering. It fills the band between the orb's disc and the Build
@@ -651,12 +816,12 @@ struct HomeView: View {
                         let room = anchors[.nightLine].map {
                             CoachmarkLayout.room(belowY: proxy[$0].maxY, mixRowTop: proxy[mixRow].minY)
                         } ?? CoachmarkLayout.room(orb: proxy[orb], mixRowTop: proxy[mixRow].minY,
-                                                  clearRadius: NightRing.ringSize / 2 + 4)
+                                                  clearRadius: NightRing.ringSize / 2 * heroBase + 4)
                         FirstRunCoachmark(pal: pal, content: tip, dismiss: {
                             withAnimation(.easeInOut(duration: 0.3)) {
                                 // Each tip retires its own way: the tip card's "No thanks" spends
                                 // the card, never the night-ring note (eng run 2, Scope #1).
-                                if tip == .firstRun { retireFirstRunTip() }
+                                if tip == .firstRun || tip == .tonight { retireFirstRunTip() }
                                 else if tip == .nightRing { hasSeenNightRingTip = true }
                                 else { onTipCardDeclined() }
                             }
@@ -745,8 +910,12 @@ struct HomeView: View {
                         cycleScene(dx < 0 ? 1 : -1)               // swipe left → next scene
                     } else if dy < -60 && abs(dy) > abs(dx) * 1.3 {
                         if audio.ambientScreensaver { wakeChrome() }
-                        retireFirstRunTip()
-                        showMix = true                            // swipe up → open the mixer
+                        if tonight {
+                            openTonight(.sounds)                  // swipe up → tonight's sounds
+                        } else {
+                            retireFirstRunTip()
+                            showMix = true                        // swipe up → open the mixer
+                        }
                     }
                 }
         )
@@ -825,6 +994,23 @@ struct HomeView: View {
                 // Let the home scene drift dimly behind the sheet so the glass panels have real
                 // moving content to refract — the difference between a flat box and real glass.
                 .presentationBackground(pal.bg.opacity(reduceTransparency ? 1 : 0.72))
+        }
+        .sheet(isPresented: $showTonight, onDismiss: {
+            // The Ends page's Play hands the on-ramp over as the timer sheet's did; the rest
+            // (the player, a cover, a confirm) as the mixer's did.
+            let next = afterMixSheet ?? afterTimerSheet
+            afterMixSheet = nil
+            afterTimerSheet = nil
+            if let next { next() } else { naturalBreak() }
+        }) {
+            TonightSheet(audio: audio, mixStore: mixStore, page: $tonightPage, isPresented: $showTonight,
+                         pal: pal, edge: tonightEdge, playAndStart: playAndStartTimer,
+                         openListening: openListening)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+                .presentationBackground(pal.bg.opacity(reduceTransparency ? 1 : 0.72))
+                // At half height the scene stays live and the orb tappable, as the mixer's did.
+                .presentationBackgroundInteraction(.enabled(upThrough: .medium))
         }
         .sheet(isPresented: $showMix, onDismiss: {
             let next = afterMixSheet
