@@ -21,14 +21,13 @@ enum AppConfig {
     /// code stays; only the mixer's entry point is hidden.
     static let appleMusicEnabled = false
 
-    /// Whether Focus mode is offered at all. Off from 2026-11-27, on the user's phone too: Sleep
-    /// comes first, and a Sleep-only app is half as much to prove on a real phone before
-    /// publishing. All of Focus (the Pomodoro, its scenes, its Live Activity) stays built and
-    /// unit-tested. With this off, Home has no mode switcher, Settings no Focus section, and a
-    /// phone left in Focus opens in Sleep (`AudioEngine.leaveHiddenFocus`). UI tests turn it back
-    /// on (`AppInfo.isUITestRun`, Debug only): they cover Focus's layout and readout. To bring
-    /// Focus back, make this `true`.
-    static var focusModeEnabled: Bool { AppInfo.isUITestRun }
+    /// Whether Focus mode is offered at all. Hidden on 2026-11-27, back on 2026-11-29 as the
+    /// daytime mode, as it was (docs/designs/DAYTIME-MODE-FOCUS-BACK.md). The hide's code stays,
+    /// so a Sleep-only app is this one line away: with this false, Home has no mode switcher,
+    /// Settings no Focus section, and a phone left in Focus opens in Sleep
+    /// (`AudioEngine.leaveHiddenFocus`). For that hide, return `AppInfo.isUITestRun` here: the UI
+    /// tests then still cover Focus's layout and readout.
+    static var focusModeEnabled: Bool { true }
 }
 
 /// Network reachability as its own tiny observable, so views that only care about online/offline
@@ -314,7 +313,7 @@ final class AudioEngine: ObservableObject {
     
     @Published var noiseOn = false { didSet { syncGenEngine(); if !isMasterPauseTransition { lastActiveSnapshot.noise = noiseOn }; noteSessionEdge(wasPlaying: oldValue || binauralOn || isPodPlaying) } }
     @Published var binauralOn = false { didSet { syncGenEngine(); if !isMasterPauseTransition { lastActiveSnapshot.bin = binauralOn }; noteSessionEdge(wasPlaying: noiseOn || oldValue || isPodPlaying) } }
-    @Published var isPodPlaying = false { didSet { syncGenEngine(); if !isMasterPauseTransition { lastActiveSnapshot.pod = isPodPlaying }; noteSessionEdge(wasPlaying: noiseOn || binauralOn || oldValue) } }
+    @Published var isPodPlaying = false { didSet { syncGenEngine(); if !isMasterPauseTransition { lastActiveSnapshot.pod = isPodPlaying }; noteSessionEdge(wasPlaying: noiseOn || binauralOn || oldValue); notePodcastPlayingOverBed(wasPodPlaying: oldValue) } }
 
     /// The Home night ring's remembered length in minutes (0 = All night), read when a session
     /// starts. Injectable so tests don't depend on what the simulator's defaults hold.
@@ -332,6 +331,18 @@ final class AudioEngine: ObservableObject {
         }
         guard !wasPlaying, isAnythingPlaying else { return }
         beginSleepNight()
+    }
+
+    /// The podcast playing again over the bed's switches is no session edge (the session never
+    /// went idle), but it can end a pause the edges never see: an interruption that never sent
+    /// `.ended` paused the night, and play pressed on the lock screen or AirPods brings the sound
+    /// back (the bed too, through `syncGenEngine`). Without this the night sat paused under the
+    /// sound and lapsed where it paused: on 2026-11-28 a 3-hour night was recorded as 41 s. The
+    /// same standard as the podcast's own playing edge, which a podcast alone already uses. A
+    /// no-op while the night plays; outside Focus, which keeps no night.
+    private func notePodcastPlayingOverBed(wasPodPlaying: Bool) {
+        guard !wasPodPlaying, isPodPlaying, noiseOn || binauralOn, !focusMode else { return }
+        nightJournal.sessionStarted()
     }
 
     /// A Sleep night begins: from rest, or by switching from Focus with the sound still playing
@@ -1649,7 +1660,23 @@ final class AudioEngine: ObservableObject {
         guard let reasonValue = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
               let reason = AVAudioSession.RouteChangeReason(rawValue: reasonValue) else { return }
 
-        Log.timer.notice("route change: reason=\(reasonValue, privacy: .public) (headphones-gone=\(reason == .oldDeviceUnavailable, privacy: .public))")
+        // Where the sound went and the podcast tap's counters at that moment: a podcast silent
+        // after headphones came and went reads off these (`PodcastPlayer.tapTrail`). Port types
+        // only: a port's name is the person's device name.
+        let session = AVAudioSession.sharedInstance()
+        let ports: (AVAudioSessionRouteDescription?) -> String = { route in
+            route?.outputs.map(\.portType.rawValue).joined(separator: ",") ?? "?"
+        }
+        let from = ports(note.userInfo?[AVAudioSessionRouteChangePreviousRouteKey] as? AVAudioSessionRouteDescription)
+        Log.timer.notice("route change: reason=\(reasonValue, privacy: .public) (headphones-gone=\(reason == .oldDeviceUnavailable, privacy: .public)) from=\(from, privacy: .public) to=\(ports(session.currentRoute), privacy: .public) sr=\(Int(session.sampleRate), privacy: .public) podcast=\(self.isPodPlaying ? "playing" : "paused", privacy: .public) \(self.podPlayer.tapTrail, privacy: .public)")
+        // The same counters 10 s on, whatever happens next: on 2026-11-30 the first pair came back
+        // at 07:34 mid-episode with no pause and no resume after it, and the log said nothing more
+        // until a new episode at 07:57, so nothing showed whether sound still left the tap. Log
+        // only: nothing waits on this timer.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+            guard let self else { return }
+            Log.timer.notice("route change +10s: reason=\(reasonValue, privacy: .public) to=\(ports(AVAudioSession.sharedInstance().currentRoute), privacy: .public) podcast=\(self.isPodPlaying ? "playing" : "paused", privacy: .public) \(self.podPlayer.tapTrail, privacy: .public)")
+        }
         nightJournal.note(reason == .oldDeviceUnavailable ? "headphones out" : "route change \(reasonValue)")
 
         // Headphones unplugged: follow the HIG for spoken media — pause the podcast so a

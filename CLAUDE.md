@@ -14,12 +14,13 @@ code a rule protects. If the two disagree, this file wins.
   is archived. The server "Sleep Safe" proxy is replaced by the on-device Night Limiter
   (`AUDIO-LIMITER-SPEC.md`). `AppConfig` holds `nightLimiterEnabled` and `appleMusicEnabled`, off
   for 1.0, and `focusModeEnabled`.
-- **Focus is hidden** (`AppConfig.focusModeEnabled`, off since 2026-11-27, on the user's phone too):
-  no mode switcher on Home, no Focus fold in Settings (`SettingsOrder.folded(focus:focusAvailable:)`),
-  and a phone left in Focus opens in Sleep with Sleep's picks back and saved
-  (`AudioEngine.leaveHiddenFocus`). All of Focus stays built and unit-tested; keep it compiling.
-  UI tests turn it back on (`AppInfo.isUITestRun`), so they still cover Focus but not the
-  switcher-less Home (TESTING.md §AB). Bring Focus back by making the flag `true`.
+- **Focus is the daytime mode** (`AppConfig.focusModeEnabled`, true): hidden 2026-11-27, back
+  2026-11-29 as it was (`docs/designs/DAYTIME-MODE-FOCUS-BACK.md`). Scenes and the Pomodoro are
+  frozen: fix only what breaks. The hide's code stays, so a Sleep-only app is one line away: with
+  the flag false there's no mode switcher on Home, no Focus fold in Settings
+  (`SettingsOrder.folded(focus:focusAvailable:)`), and a phone left in Focus opens in Sleep with
+  Sleep's picks back and saved (`AudioEngine.leaveHiddenFocus`, whose test skips while Focus is
+  on). TESTING.md §AB is that hide's device pass.
 - **1.0 plan:** free with a tip jar, iPhone only, portrait (`TARGETED_DEVICE_FAMILY = 1`). Plan and
   its decisions: `docs/designs/APP-STORE-LAUNCH-1.0.md` (device gate TESTING.md §3A, §3B, §3C, §3E,
   §3P, §3U). Privacy, support, App Review and listing drafts: `docs/launch/STORE-TEXT-1.0.md`. On
@@ -46,6 +47,9 @@ code a rule protects. If the two disagree, this file wins.
     finishes if its page closes.
 - **Widget** `SleepulatorWidget/`: the sleep-timer and Pomodoro Live Activities, the Resume widget.
 - **Unit tests** `SleepulatorTests/` (XCTest; `grep -h 'class .*XCTestCase' Sleepulator/SleepulatorTests/*.swift` lists the suites):
+  - A new test file needs its own four lines in `project.pbxproj` (copy `NightLevelerTests`'s):
+    the app's folders are synchronized, this target's aren't, and `-only-testing` on a file the
+    target lacks runs nothing and still passes.
   - A new scene's shader goes in `MetalShaders.known` (`MetalShadersTests` checks it against the
     compiled `[[stitchable]]` functions).
   - Tests that write the queue, mixes or places keep their own temp-dir store
@@ -137,14 +141,23 @@ code a rule protects. If the two disagree, this file wins.
   the timer republishes at 1 Hz in `SleepTimerService.tick`). Give a view `@ObservedObject var
   audio` only if it displays engine state.
 - **The Night Limiter** is loudness-bounded so a podcast spike can't wake you, and can follow the
-  mode (on for Sleep, off for Focus). A tap that can't attach fails open
+  mode (on for Sleep, off for Focus). It rides the level first (`NightLeveler`, unit-tested), then
+  clips at -3 dBFS: the ceiling alone took nothing off a loud ad, which is dense, not peaky (the
+  offline run is in `NightLeveler`'s doc comment). A tap that can't attach fails open
   (`PodcastPlayer.onLimiterUnavailable` → `AudioEngine.limiterOffForStream`): one dim line in the
   full player, only with the limiter on, never a `playbackNote`.
 - **The podcast `AVPlayer` is disposable.** Every item carries the limiter tap (volume and the
   sleep fade live there even with the limiter off). `PodcastPlayer` rebuilds the AVPlayer on item
   failure, media-services reset, or its tap-heartbeat watchdog. Never reintroduce one AVPlayer for
   the process. If a podcast is "playing but silent", read the exported log's `podcast resume:` /
-  `rebuilding the AVPlayer` lines before touching volume code.
+  `route change:` / `rebuilding the AVPlayer` lines before touching volume code: `signal` climbing
+  with `out` stuck is the tap muting it, both climbing is the sound lost after the tap
+  (`PodcastPlayer.tapTrail`).
+- **Nothing that isn't a number gets into the tap's filters.** The Sleep EQ, the leveler and the
+  ceiling are recursive, so one NaN or infinite sample used to mute the episode until the next one
+  loaded. `LimiterDSP` (unit-tested) plays such a sample as silence, puts back any state that goes
+  bad, clamps a NaN to 0 (never +1), and touches only the frames the source provided
+  (`framesToProcess`). New DSP in the tap goes inside that guard.
 - **Now playing is `AudioEngine.loadedEpisode`, never the queue head.** All loads go through
   `loadPodcast` (an unqueued episode gets a title-only stand-in). Player views resolve the hero and
   Up Next through `NowPlayingState`, not `queue.first` / `dropFirst()`; the player's queue edits
@@ -153,7 +166,7 @@ code a rule protects. If the two disagree, this file wins.
   never marks played or deletes the download, and plays on with Auto-Play off. Failures carry their
   episode id; `handlePodcastFailure` ignores one from a replaced item.
 - **A pause during a load sticks.** `PodcastPlayer.play()` arms `playWhenLoaded` (it plays only
-  after the tap attach, up to 1.5 s, and the resume-seek); `pause()` / `stop()` clear it. Mid-load,
+  after the tap attach, up to 6 s (`trackLoadTimeoutSeconds`), and the resume-seek); `pause()` / `stop()` clear it. Mid-load,
   `resume()` / `toggle()` act on the pending load, never the previous item. Engine pauses that
   aren't a tap on a control showing `isPodPlaying` (a call, headphones out, Pause All, Apple Music)
   read `podcastIsPlayingOrStarting`.
@@ -211,8 +224,10 @@ code a rule protects. If the two disagree, this file wins.
   - News while paused is a note, not a taint; so is a dead or rebuilt player in the first 10 s after
     sound starts or resumes (`graceAfterResume`, `isPauseAftermath`).
   - A pause over 30 minutes ends the night where it paused, as soon as the asks look or news
-    arrives (`closeLapsedPause`). Only a session edge ends a pause, never live ticks: a night whose
-    interruption never sends `.ended` undercounts, never fakes.
+    arrives (`closeLapsedPause`). Only a session edge ends a pause, never live ticks. One more
+    thing ends it: the podcast playing again over the bed's switches
+    (`notePodcastPlayingOverBed`), so a person's Play carries the night on after an interruption
+    that never sent `.ended`. Without a Play, such a night undercounts, never fakes.
   - A pause takes the interruption's own time (stamped before the hop to main); a dead or rebuilt
     player stamped up to `newsLead` (2 s) before it is the pause's; `.ended` carries the night on
     only when the bed really restarted (`restartBedAfterInterruption`) or a podcast resumes.

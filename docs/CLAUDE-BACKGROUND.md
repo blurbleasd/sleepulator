@@ -20,7 +20,8 @@ Sections follow CLAUDE.md's order.
   out at 12:41 AM".
 - `TonightShelfView` is titled "Tonight" in Sleep and "Continue" in Focus.
 - `LimiterChoice` maps Soften loud moments (Off / While sleeping / Always) onto the two stored
-  limiter flags. `StereoWidth` has four named stops. `SettingsOrder` puts the current mode's
+  limiter flags. While Focus is hidden it offers only Off and Always, and a stored While sleeping
+  reads as Always (`options(focusAvailable:)`, `shown`). `StereoWidth` has four named stops. `SettingsOrder` puts the current mode's
   sections first and folds the other mode's.
 - Settings ▸ Backup & support order: Backup; Troubleshooting (Send feedback, Reports from iOS, the
   playback log); Support Sleepulator last (tips, Rate, the build line).
@@ -118,10 +119,29 @@ Why the rules:
 - **Limiter fail-open:** a `playbackNote` raised an amber banner on Home all night.
 - **Disposable AVPlayer:** an interruption can kill an AVPlayer + tap pipeline for good; only a new
   AVPlayer recovers. The tap-heartbeat watchdog catches "clock running, no audio".
+- **Nothing that isn't a number in the tap:** 2026-11-30 at about 07:30, a second pair of
+  headphones connected mid-episode (07:32:26) and the first came back (07:34:05). The noise bed
+  played on; the podcast's clock ran in silence until a new episode at 07:57:50. Nothing was
+  logged in between, which is why each route change now logs the tap's counters again 10 s later.
+  Earlier that morning (07:16–07:19, silent too, the person confirmed) the same steps, with the
+  first pair dropping out, ended the same way: four resumes at level 0.98 while the tap's `fed`
+  and `signal` counters climbed at the normal ~10.8 buffers a second (real programme going in),
+  and only a new episode brought sound back. The Sleep EQ's one-pole filters had no guard: one NaN
+  or infinite sample stayed in them for good, and the limiter's `max(-1, min(1, x))` turns a NaN
+  into +1, a flat signal nobody hears. A new episode is a new tap with clean filters, which is why
+  switching fixed it. The likely way in is the route change: the tap ran all `numberFrames` frames
+  even when the source provided fewer, so memory the source hadn't filled went through the
+  filters. Not proven on the phone: the counters then couldn't say. The same signature (level 1.0,
+  audio flowing, Bluetooth, silent) was the unexplained 07:12 resume of 2026-11-13.
 - **Now playing:** `loadedEpisode` outlives the queue moving on (the sleep-aware hold, a removal).
 - **A pause during a load:** before `playWhenLoaded`, a lock-screen pause, a call or the timer's
   terminal stop during an auto-advance was undone, and the playing edge could arm a fresh night
   timer.
+- **The tap's 6 s window** (`trackLoadTimeoutSeconds`): at 1.5 s, each first stream after a launch
+  or an idle stretch missed it on the phone (2026-11-27 and 28). Those episodes played for an hour
+  with no limiter. The stream can't play before its track loads anyway, so the longer wait costs
+  little. The preload's miss isn't logged (play() attaches again), and a superseded load's
+  cancellation isn't logged as a timeout.
 - **Item-level news:** `.AVPlayerItemDidPlayToEndTime` arrived off main after a Next had swapped
   the next episode in; filed under `currentId`, it marked the NEW episode played and deleted its
   download.
@@ -143,6 +163,11 @@ Why the rules:
     morning lock-screen Play: that ends a night that hardly played.
   - The 10 s grace: the watchdog finds a dead player about 4 s in after an alarm.
   - Live ticks can come from a fading bed or a scrubbed paused podcast, so they never end a pause.
+  - `notePodcastPlayingOverBed`: on 2026-11-28 the phone had an interruption 40 s in that never
+    sent `.ended`. The person pressed play 74 s later and the podcast ran to the timer's end, but
+    the bed's switches had stayed on, so the play was no session edge. The night sat paused, lapsed
+    at 30 minutes, and a 3-hour night was recorded as 41 s. The bed itself came back through
+    `syncGenEngine`.
   - `onTerminalStop` fires before `stopAllFn` because the stop would otherwise read as a person's.
   - The `overdueAfter` case is the first tick after a Play over a pause that outlived the deadline.
   - A deadline from before the open night: the Play opened a new night, so the old one never played.

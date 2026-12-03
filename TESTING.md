@@ -155,6 +155,32 @@ Install via Xcode onto the device (not the simulator). Then:
    c. After (a), plug or unplug headphones. ✅ The bed keeps playing: the configuration-change
       observer follows the new engine.
    Export logs: look for `rebuilding the generative engine`.
+8. **Second headphones mid-episode** (2026-11-30; reported passed on the phone 2026-12-02, which
+   steps not recorded). **2026-12-02:** asked whether the headphone-swap test had passed, the
+   person said "test passed". They didn't say which of steps 0, a, b, c they ran or how many
+   times, so no step is marked on its own. Device-pass log has the build. Reported: at about 07:30
+   another pair of Bluetooth headphones connected by accident; back on the first pair, the
+   podcast's clock ran with no sound (the noise bed played on) until a different episode was
+   picked, 23 minutes later. The podcast didn't pause: the sound moved to the second pair and back.
+   The same steps at 07:17 left the tap fed real programme at level 0.98 through four silent
+   resumes. The tap's Sleep EQ filters kept one bad sample (NaN/infinite) for good, and the
+   limiter's clamp made it a flat, inaudible +1. Now `LimiterDSP` plays such a
+   sample as silence and touches only the frames the source provided. Set up as on the phone that
+   morning: Sleep EQ on, Soften loud moments on, a podcast playing on pair A, screen locked.
+   0. First, with the podcast playing, drag its volume down and back up. ✅ It follows, smoothly.
+      If it stays at full volume whatever you do, the tap is skipping its buffers: export the log,
+      and `short=` close to `fed=` on a `podcast resume:` line says the new frame count is wrong.
+   a. Mid-episode, connect pair B (open its case by the phone, or pick it in Control Center), then
+      switch back to pair A (put B away, or pick A). Press play if it paused.
+      ✅ The podcast is audible on A within a couple of seconds, at its usual level, without
+      switching episodes. Note whether the noise bed was audible throughout.
+   b. Do (a) three times in a row, once of them in Focus. ✅ Audible every time.
+   c. Do (a) with the full player open. ✅ The clock moves only while you hear it.
+   If it's silent: don't switch episodes yet. Wait 10 s, pause and play once, wait 10 s more, then
+   **Export the playback log** and read the `route change:`, `route change +10s:` and
+   `podcast resume:` lines. `signal` climbing with `out` stuck: the tap muted it (look for
+   `podcast tap: bad samples`). `out` climbing too: the sound left the tap and got lost on the
+   route (the other suspect). Then switch episodes and note whether that brings it back.
 
 ### C. Sleep timer — fade + terminal stop (full run)
 1. Set a realistic timer (≥ 30 min), lock the phone, let it run to the end **unattended**.
@@ -180,14 +206,21 @@ Install via Xcode onto the device (not the simulator). Then:
    (§3U.12).
 
 ### D. Night Limiter (acceptance for enabling by default)
-`AppConfig.nightLimiterEnabled` ships `false` until this passes and is logged below.
+`AppConfig.nightLimiterEnabled` ships `false` until this passes and is logged below. Since
+2026-11-27 the limiter rides the level first (`NightLeveler`), then clips at -3 dBFS: the ceiling
+alone took nothing off a loud ad in an offline run (unit-tested and simulated only).
 1. Turn the limiter on (Settings ▸ Podcasts at night ▸ Soften loud moments ▸ **Always**). Play a
    podcast episode with a known loud spot (dynamic ad read, intro sting), phone locked, at a low
    comfortable volume.
-   ✅ The spike is audibly tamed; speech stays intelligible; no pumping/distortion.
-2. Let it run ≥ 1 hour locked. ✅ No glitches, dropouts, or battery anomalies
+   ✅ The ad or sting comes in at most a little louder than the show; speech stays intelligible;
+   no pumping, breathing between words or distortion. The show itself plays quieter than with the
+   limiter off (about 7 dB offline): turn the volume up once, that's expected.
+2. Switch to **Off** and back to **Always** during a loud spot. ✅ Off brings it back at full
+   level; Always softens it again within a second or two. The level steps at the switch.
+3. Let it run ≥ 1 hour locked. ✅ No glitches, dropouts, or battery anomalies
    (the tap must never block the real-time thread).
-3. Settings ▸ Podcasts at night ▸ Soften loud moments ▸ **While sleeping**: ✅ on in Sleep, off in
+4. While Focus is hidden, the choice offers only Off and Always (a phone that had While sleeping
+   shows Always). With Focus on: Soften loud moments ▸ **While sleeping**: ✅ on in Sleep, off in
    Focus, mid-playback switch is clean. **Always** stays on in Focus; **Off** stays off in Sleep.
 
 ### E. All-night soak
@@ -1120,6 +1153,8 @@ tests and the Home UI tests cover the rules. Sleep mode, room dim, brightness as
    With VoiceOver on, ✅ it reads "Active sounds: Brown, Deep" as one stop, not a button.
 
 ### AB. Focus hidden: a Sleep-only app (added 2026-11-27, unit-tested only)
+Focus came back on 2026-11-29 (`AppConfig.focusModeEnabled` true). Keep these steps for a future
+hide: they apply only to a build with the flag off.
 `AppConfig.focusModeEnabled` is off. The UI tests turn Focus back on, so only the phone shows the
 switcher-less Home. A Debug build installed over the last one, not from Xcode's run button.
 1. **Home.** ✅ No Sleep/Focus switcher at the top; the orb sits a little higher, still centred
@@ -1159,3 +1194,5 @@ switcher-less Home. A Debug build installed over the last one, not from Xcode's 
 | 2026-10-10 | iPhone 16 Pro (ProMotion) / iOS 27.0.1 | §3R | ✅ Pass. The orb breathes and the Focus ring depletes smoothly. Debug build of `main` + #29 (`efbdbaa`) + the screensaver branch (`95ee8f0`). |
 | 2026-10-12 | iPhone 16 Pro (ProMotion) / iOS not recorded | §V.1, §V.3 (informal); §V.4 partial (under 25 min) | ✅ Look only, not the full §V pass. The first cut read "a mountain map, but 1-dimensional"; after the layered relief (`582be55`): "has depth now". The drift felt calm and it was fine to work beside. Debug build of `claude/screensaver-concepts-23f53c`. Owed: §V.2, §V.4 (a full 25-minute block), §V.5 and §V.6. |
 | 2026-10-20 | iPhone 16 Pro (ProMotion) / iOS 27.0.1 | §3I step 7 | ✅ Pass. A Focus session's Live Activity stays up on the Lock Screen and in the Dynamic Island; Stop ends it; a restart, and a start after a force-quit, leave just the new one up. Debug build of `claude/goofy-roentgen-40078e` (`25fe7a5`). |
+| 2026-11-27, 2026-11-28 (two nights) | iPhone 16 Pro / iOS 27.2.1 | §3C and §Z.5 (informal); §Z.2 in passing | ✅ Sound held both nights; the person reported no notable issues. The verdicts and logs were copied off the phone by cable on 2026-11-29. Build: `1888be6` (Focus hidden, the same code as `main` `a6743f0`), the last install on record, not re-checked. Podcast with a 120 min night ring and the 60 min tail; Soften loud moments set to follow the mode, so it was on, not the limiter-off baseline planned. **Night 1** (22:56–01:56): `terminal stop: duration timer fade complete`, verdict timer + clean. Woken at 02:19, resumed from the lock screen: a new 120 min timer, two interruptions with `.ended` that came back, tail at 04:19, AirPods out at 04:53 paused it, recorded as interrupted. **Night 2** (22:55–01:56): an interruption 40 s in with no `.ended`, the podcast resumed by a person 74 s later, then played to the timer (tail 00:55, fade complete 01:55). But the journal recorded only 41 s, "interrupted": with the bed's switches on, the podcast's restart isn't a session edge, so the pause held and lapsed at 30 min. **Seen:** the log files kept writing while locked (00:55, 01:56). 7 lines say the tap missed its 1.5 s track-load window (`night limiter off … for this stream`). 4 were the gapless preload, and play() attached the tap in time after it. 3 were real misses, each the first stream after a launch or an idle stretch (11-27 14:43, 11-27 22:56, 11-28 07:49), so night 1's first episode played with no limiter. The window is 6 s since then (`trackLoadTimeoutSeconds`), and the preload no longer logs a miss. A timer started from the lock screen has no Live Activity (`Target is not foreground`). One `setActive(true) failed [resumeIfNeeded]` came during an interruption, with nothing after it. |
+| 2026-12-02 | iPhone 16 Pro / iOS not recorded | §3B.8 (which steps not stated) | ✅ Reported passed, in the person's words: "test passed" (in the planning session, asked whether the headphone-swap test had passed on the phone). They didn't say which of steps 0, a, b, c they ran or how many times. Build: since 2026-12-01 23:10 a Debug build of `585476c` (`claude/brightness-pass-120b61`), which sits on `2d978d1` with `Services/` and the widget unchanged; before that, from 2026-11-30 14:45, a Debug build of `2d978d1` itself. Either way the audio code under test is the `LimiterDSP` fix (`25eb303`) and its logging (`2871a94`). |

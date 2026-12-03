@@ -4233,7 +4233,8 @@ final class PodcastFailureStreakTests: XCTestCase {
 }
 
 /// A pause, a stop or a call while an episode is still loading must stick. The load awaits the
-/// limiter tap (up to 1.5 s) and the resume-seek, then used to play regardless, undoing the pause.
+/// limiter tap (up to `trackLoadTimeoutSeconds`) and the resume-seek, then used to play regardless,
+/// undoing the pause.
 /// Real AVPlayer (simulator), like `PodcastPlayerRebuildTests`.
 @MainActor
 final class PodcastLoadHoldTests: XCTestCase {
@@ -4284,6 +4285,20 @@ final class PodcastLoadHoldTests: XCTestCase {
         let playing = await waitUntil { (p.currentPositionSeconds ?? 0) > 0.5 }
         XCTAssertTrue(playing)
         XCTAssertEqual(reports.last, true)
+    }
+
+    /// The gapless preload hands its item to play() with the tap's attach still pending (a skip
+    /// right after it began): play() cancels the preload's attach and makes its own, so the item
+    /// still carries the tap (the limiter, the volume and the sleep fade live there).
+    func testAPreloadHandedOverMidAttachStillGetsTheTap() async {
+        let p = PodcastPlayer()
+        defer { p.stop() }
+        p.preload(url: fileURL.absoluteString)
+        p.play(url: fileURL.absoluteString, id: "pre-\(UUID().uuidString)", title: "Preloaded", resume: false)
+        let landed = await waitUntil { p.hasPlayer && !p.isLoadingItem }
+        XCTAssertTrue(landed, "the load lands")
+        XCTAssertNotNil(p.currentItem?.audioMix, "the preloaded item played without the tap")
+        XCTAssertEqual(p.currentItem?.audioMix?.inputParameters.count, 1)
     }
 
     func testTheTimersStopDuringAnAutoAdvanceIsNotUndone() async {
@@ -4528,6 +4543,15 @@ final class SettingsRulesTests: XCTestCase {
                 XCTAssertEqual(LimiterChoice.from(nightLimiter: stored, byMode: flags.byMode), choice)
             }
         }
+    }
+
+    func testWithFocusHiddenWhileSleepingIsAlways() {
+        XCTAssertEqual(LimiterChoice.options(focusAvailable: true), LimiterChoice.allCases)
+        XCTAssertEqual(LimiterChoice.options(focusAvailable: false), [.off, .always])
+        // A phone that chose While sleeping before Focus was hidden shows a choice it can see.
+        XCTAssertEqual(LimiterChoice.shown(nightLimiter: true, byMode: true, focusAvailable: false), .always)
+        XCTAssertEqual(LimiterChoice.shown(nightLimiter: true, byMode: true, focusAvailable: true), .whileSleeping)
+        XCTAssertEqual(LimiterChoice.shown(nightLimiter: false, byMode: false, focusAvailable: false), .off)
     }
 
     func testMinutesAreSingularForOne() {
@@ -5456,6 +5480,39 @@ final class NightJournalWiringTests: XCTestCase {
         engine.handleInterruption(note: interruption(.began))
         engine.handleInterruption(note: interruption(.ended, shouldResume: true))
         XCTAssertNil(engine.nightJournal.open?.pausedAt)
+        engine.nightJournal.drain()
+    }
+
+    /// An interruption that never sends `.ended` (the phone, 2026-11-28): play pressed on the lock
+    /// screen or AirPods brings the podcast back over the bed's switches, and the night carries on
+    /// instead of sitting paused under the sound until it lapses where it paused.
+    func testAPodcastPlayedAgainAfterAnInterruptionWithNoEndContinuesTheNight() {
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("njw-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let engine = engineWithJournal(dir)
+        defer { engine.isPodPlaying = false; engine.noiseOn = false }
+        engine.noiseOn = true
+        engine.isPodPlaying = true
+        let id = engine.nightJournal.open?.id
+        engine.handleInterruption(note: interruption(.began))
+        engine.isPodPlaying = false                           // the interruption's pause lands
+        XCTAssertNotNil(engine.nightJournal.open?.pausedAt, "the podcast's pause resumed the night")
+        engine.isPodPlaying = true                            // no .ended: the person presses play
+        XCTAssertEqual(engine.nightJournal.open?.id, id, "the same night, within the resume window")
+        XCTAssertNil(engine.nightJournal.open?.pausedAt, "the podcast played again under a paused night")
+        engine.nightJournal.drain()
+    }
+
+    /// Focus keeps no night: the podcast playing over a Focus bed opens none.
+    func testAPodcastPlayingOverAFocusBedOpensNoNight() {
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("njw-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let engine = engineWithJournal(dir)
+        engine.focusMode = true
+        defer { engine.isPodPlaying = false; engine.noiseOn = false; engine.focusMode = false }
+        engine.noiseOn = true
+        engine.isPodPlaying = true
+        XCTAssertNil(engine.nightJournal.open)
         engine.nightJournal.drain()
     }
 
