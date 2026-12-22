@@ -159,7 +159,7 @@ struct ListeningRow: View {
         let s = state
         let value = TonightWords.listening(s)
         TonightRow(label: "Listening", spokenValue: TonightWords.listeningSpoken(s),
-                   hint: audio.loadedEpisode != nil ? "Opens the player." : "Opens the Podcasts tab.",
+                   hint: audio.loadedEpisode != nil ? "Opens the player." : "Opens tonight's listening.",
                    identifier: "tonightListening", pal: pal, action: action) {
             HStack(spacing: 0) {
                 if let title = value.title {

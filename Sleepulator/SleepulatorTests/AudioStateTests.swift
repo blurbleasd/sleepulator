@@ -3397,16 +3397,25 @@ final class PlayerQueueActionTests: XCTestCase {
 /// the brightest surface at night, which closes so the veil can drop.
 final class VeilTimeoutNowPlayingTests: XCTestCase {
     func testAnIdleNowPlayingSheetClosesSoTheVeilCanDrop() {
-        XCTAssertEqual(SessionGuards.veilTimeout(mayDim: true, presenting: true, nowPlayingUp: true), .closeNowPlaying)
-        XCTAssertEqual(SessionGuards.veilTimeout(mayDim: true, presenting: true, nowPlayingUp: false), .wait,
+        XCTAssertEqual(SessionGuards.veilTimeout(mayDim: true, presenting: true, idleSheetUp: true), .closeSheet)
+        XCTAssertEqual(SessionGuards.veilTimeout(mayDim: true, presenting: true, idleSheetUp: false), .wait,
                        "any other sheet or dialog keeps the veil waiting")
-        XCTAssertEqual(SessionGuards.veilTimeout(mayDim: true, presenting: true, nowPlayingUp: true,
+        XCTAssertEqual(SessionGuards.veilTimeout(mayDim: true, presenting: true, idleSheetUp: true,
                                                  assistiveTech: true), .stand,
                        "VoiceOver / Switch Control reach the sheet without touches")
         XCTAssertEqual(SessionGuards.veilTimeout(mayDim: true, presenting: false, assistiveTech: true), .stand,
                        "and navigate without them, so the veil never drops mid-navigation")
-        XCTAssertEqual(SessionGuards.veilTimeout(mayDim: false, presenting: true, nowPlayingUp: true), .stand)
-        XCTAssertEqual(SessionGuards.veilTimeout(mayDim: true, presenting: false, nowPlayingUp: false), .drop)
+        XCTAssertEqual(SessionGuards.veilTimeout(mayDim: false, presenting: true, idleSheetUp: true), .stand)
+        XCTAssertEqual(SessionGuards.veilTimeout(mayDim: true, presenting: false, idleSheetUp: false), .drop)
+        // "Name your mix" over the Tonight sheet: someone was in the middle of something.
+        XCTAssertEqual(SessionGuards.veilTimeout(mayDim: true, presenting: true, idleSheetUp: true,
+                                                 dialogOverSheet: true), .wait)
+    }
+
+    func testTheBreathingOnRampIsForSleepOnly() {
+        XCTAssertTrue(SessionGuards.breathesFirst(onRamp: true, focusMode: false))
+        XCTAssertFalse(SessionGuards.breathesFirst(onRamp: true, focusMode: true))
+        XCTAssertFalse(SessionGuards.breathesFirst(onRamp: false, focusMode: false))
     }
 }
 
@@ -3918,6 +3927,92 @@ final class PodcastTextTests: XCTestCase {
 }
 
 /// The Tonight shelf and the show page's Resume button (`TonightShelf`), plus the night cue copy.
+/// The Tonight sheet's Listening page: what it offers, and its way back.
+final class ListeningChoicesTests: XCTestCase {
+    private func ep(_ id: String, daysAgo: Double? = nil) -> Episode {
+        Episode(id: id, title: "Ep \(id)", audioUrl: "file:///nonexistent/sleepulator-test-\(id).mp3", duration: 3600,
+                pubDate: daysAgo.map { Date(timeIntervalSince1970: 1_790_000_000 - $0 * 86_400) })
+    }
+    private func show(_ id: String, _ episodes: [Episode]) -> Podcast {
+        Podcast(id: id, name: "Show \(id)", url: "https://example.com/\(id)", episodes: episodes)
+    }
+    private func choices(_ library: [Podcast], loaded: String? = nil, head: String? = nil, last: String? = nil,
+                         positions: [String: Double] = [:], finished: Set<String> = []) -> ListeningChoices {
+        TonightShelf.choices(library: library, loadedId: loaded, queueHeadId: head, lastEpisodeId: last,
+                             lastPosition: nil, savedPositions: positions, finished: finished)
+    }
+
+    func testRecentIsTheNewestFiveByDateWithUndatedLast() {
+        let s = show("a", [ep("undated1"), ep("d3", daysAgo: 3), ep("d1", daysAgo: 1), ep("undated2"),
+                           ep("d2", daysAgo: 2), ep("d2b", daysAgo: 2)])
+        XCTAssertEqual(TonightShelf.recent(in: s).map(\.id), ["d1", "d2", "d2b", "d3", "undated1"],
+                       "feed order breaks a tie")
+        XCTAssertEqual(TonightShelf.recent(in: s, limit: 0).count, 0)
+        XCTAssertEqual(TonightShelf.recent(in: show("b", [ep("only")])).map(\.id), ["only"])
+    }
+
+    func testTheShowListedFollowsThePlayerThenLastNightThenTheQueue() {
+        let library = [show("a", [ep("a1", daysAgo: 9)]), show("b", [ep("b1", daysAgo: 1)]),
+                       show("c", [ep("c1", daysAgo: 5)])]
+        XCTAssertEqual(choices(library, loaded: "a1", head: "c1", last: "b1").showId, "a")
+        XCTAssertEqual(choices(library, head: "c1", last: "a1").showId, "a")
+        XCTAssertEqual(choices(library, head: "c1").showId, "c")
+        XCTAssertEqual(choices(library).showId, "b", "nothing to go on: the show with the newest episode")
+        XCTAssertEqual(choices(library, loaded: "gone").showId, "b", "a show since removed")
+        XCTAssertEqual(choices([show("x", []), show("y", [ep("y1")])]).showId, "y", "no dates: the first with any")
+        XCTAssertNil(choices([show("x", [])]).showId)
+    }
+
+    func testCarryOnIsLastNightsEpisodeUnlessItsTheOneLoaded() {
+        let library = [show("a", [ep("a2", daysAgo: 1), ep("a1", daysAgo: 2)])]
+        let atRest = choices(library, last: "a1", positions: ["a1": 600])
+        XCTAssertEqual(atRest.carryOn?.episode.id, "a1")
+        XCTAssertEqual(atRest.carryOn?.position, 600)
+        XCTAssertEqual(atRest.next?.episode.id, "a2")
+        let itself = choices(library, loaded: "a1", last: "a1", positions: ["a1": 600])
+        XCTAssertNil(itself.carryOn)
+        XCTAssertNil(itself.next, "with a player up, Next is the queue's")
+        XCTAssertEqual(itself.loadedShowName, "Show a")
+        XCTAssertEqual(choices(library, loaded: "a2", last: "a1", positions: ["a1": 600]).carryOn?.episode.id, "a1")
+        XCTAssertNil(choices(library, last: "a1", positions: ["a1": 600], finished: ["a1"]).carryOn)
+    }
+
+    func testAnEmptyLibraryAsksForAPodcast() {
+        XCTAssertTrue(choices([]).libraryEmpty)
+        XCTAssertFalse(choices([show("a", [])]).libraryEmpty)
+    }
+
+    func testAnUndoLastsOnlyWhileItStillMeansWhatItSays() {
+        let seek = ListeningUndo.seek(episodeId: "1", seconds: 200)
+        XCTAssertTrue(seek.holds(loadedId: "1"))
+        XCTAssertFalse(seek.holds(loadedId: "2"))
+        let replaced = ListeningUndo.replaced(previous: ep("1"), position: 90, newId: "2", newIndex: nil)
+        XCTAssertTrue(replaced.holds(loadedId: "2"))
+        XCTAssertFalse(replaced.holds(loadedId: "3"))
+        XCTAssertTrue(ListeningUndo.removed(ep("1"), index: 2).holds(loadedId: nil))
+        XCTAssertEqual(seek.action, "Back to 3:20")
+        XCTAssertEqual(replaced.message, "Stopped \u{201C}Ep 1\u{201D}")
+    }
+
+    func testGoingBackPutsTheQueueAsItWas() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("listening-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let qm = PodcastQueueManager(storage: StorageManager(directory: dir))
+        defer { qm.flushPendingWrites() }
+        qm.queue = [ep("1"), ep("2"), ep("3")]
+        qm.playEpisode(ep("3"))               // picked from Up next
+        qm.moveToHead(ep("1"))                // "Go back" (resumeEpisode's own move)
+        qm.putBack("3", to: 2)
+        XCTAssertEqual(qm.queue.map(\.id), ["1", "2", "3"])
+        qm.playEpisode(ep("new"))             // picked from the show's list
+        qm.moveToHead(ep("1"))
+        qm.putBack("new", to: nil)
+        XCTAssertEqual(qm.queue.map(\.id), ["1", "2", "3"], "an episode that wasn't queued doesn't stay")
+        qm.putBack("gone", to: 0)
+        XCTAssertEqual(qm.queue.count, 3)
+    }
+}
+
 final class TonightShelfTests: XCTestCase {
     private let day: TimeInterval = 86_400
     private func ep(_ id: String, daysAgo: Double? = nil, duration: TimeInterval? = 3_600) -> Episode {

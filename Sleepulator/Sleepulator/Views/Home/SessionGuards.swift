@@ -62,7 +62,11 @@ enum SessionGuards {
         return firstSessionStarted ? .transport : .firstBed
     }
 
-    enum VeilTimeout: Equatable { case drop, wait, stand, closeNowPlaying }
+    /// The optional breathing wind-down comes before Sleep playback (never in Focus: a Pomodoro
+    /// starts now).
+    static func breathesFirst(onRamp: Bool, focusMode: Bool) -> Bool { onRamp && !focusMode }
+
+    enum VeilTimeout: Equatable { case drop, wait, stand, closeSheet }
 
     /// The 3am glance's timing: it shows for `glanceHold`, then fades over `glanceFade`.
     static let glanceHold: TimeInterval = 6
@@ -114,18 +118,19 @@ enum SessionGuards {
     /// then left that presentation lit on a black screen (a red "Switch to Focus?" at 2am). It
     /// waits another round instead, which also spares the untouched breathing exercise.
     ///
-    /// The exception is an idle Now Playing sheet: its artwork and transport are the brightest
-    /// surface on the night screen, and with no touch for the veil's minute nobody is using it, so
-    /// it closes and the veil drops (`.closeNowPlaying`).
+    /// The exception is an idle player: the Tonight sheet, or the old Now Playing one
+    /// (`idleSheetUp`). It's the brightest surface on the night screen, and with no touch for the
+    /// veil's minute nobody is using it, so it closes and the veil drops (`.closeSheet`). Not with
+    /// a dialog over it (`dialogOverSheet`, "Name your mix"): that waits, as any dialog does.
     ///
     /// Never under VoiceOver or Switch Control: they navigate without the touches that restart
     /// the countdown, so the veil dropped every minute mid-navigation (the same reason Home's
     /// screensaver stands down for them, `HomeScreensaverPolicy.mayFade`).
-    static func veilTimeout(mayDim: Bool, presenting: Bool, nowPlayingUp: Bool = false,
-                            assistiveTech: Bool = false) -> VeilTimeout {
+    static func veilTimeout(mayDim: Bool, presenting: Bool, idleSheetUp: Bool = false,
+                            dialogOverSheet: Bool = false, assistiveTech: Bool = false) -> VeilTimeout {
         guard mayDim, !assistiveTech else { return .stand }
         guard presenting else { return .drop }
-        return nowPlayingUp ? .closeNowPlaying : .wait
+        return idleSheetUp && !dialogOverSheet ? .closeSheet : .wait
     }
 
     /// Whether the status bar and home indicator go: under the veil, and under the Sleep

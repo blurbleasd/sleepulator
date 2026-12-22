@@ -1,9 +1,15 @@
 import Combine
 import SwiftUI
 
-/// The Tonight sheet's pages (docs/designs/TONIGHT-ROWS-AND-SHEET.md). Step 1 builds two; the
-/// header's "Listening" opens today's Now Playing sheet, or the Podcasts tab, until step 2.
-enum TonightPage: Hashable { case sounds, ends }
+/// The Tonight sheet's pages (docs/designs/TONIGHT-ROWS-AND-SHEET.md).
+enum TonightPage: Hashable { case sounds, listening, ends }
+
+/// One opening of the Tonight sheet (ContentView's `.sheet(item:)`): the height it opens at.
+struct TonightOpening: Identifiable {
+    let id = UUID()
+    /// From the mini-player, at full height, as the player it replaces; from Home's rows, half.
+    let full: Bool
+}
 
 /// Where the Tonight sheet's top edge is on screen, so Home can sit the ring and orb whole above
 /// it. Home holds it without observing it; only the hero's frame does (`TonightHeroFrame`), so a
@@ -44,15 +50,42 @@ struct TonightSheet: View {
     @Binding var isPresented: Bool
     let pal: Palette
     let edge: TonightSheetEdge
-    /// Begins the mix and the countdown from rest (Home owns how a session begins).
+    /// Begins the mix and the countdown from rest (ContentView: `SessionStart`, the on-ramp).
     let playAndStart: (_ minutes: Int?) -> Void
-    /// The header's "Listening": Home closes this sheet and opens the player or the Podcasts tab.
-    let openListening: () -> Void
+    /// Closes the sheet and goes to the Podcasts tab: as it is, to a show's page, or to Add.
+    let openLibrary: (LibraryRequest?) -> Void
+    /// Restarts the veil's minute (see `TonightListeningPage.onInteraction`).
+    let onInteraction: () -> Void
+    @State private var detent: PresentationDetent
+    /// The shows, read when the Listening page first needs them (nil until then), and kept for as
+    /// long as the sheet is up.
+    @State private var shows: [Podcast]?
+    /// The Listening page's offer to take something back: pinned over the scroll, so it shows
+    /// wherever in the list the tap was.
+    @State private var undo: ListeningUndo?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let listeningTop = "listeningTop"
+
+    init(audio: AudioEngine, mixStore: MixStore, page: Binding<TonightPage>, isPresented: Binding<Bool>,
+         pal: Palette, edge: TonightSheetEdge, playAndStart: @escaping (_ minutes: Int?) -> Void,
+         openLibrary: @escaping (LibraryRequest?) -> Void, onInteraction: @escaping () -> Void,
+         startsFull: Bool) {
+        self.audio = audio
+        self.mixStore = mixStore
+        _page = page
+        _isPresented = isPresented
+        self.pal = pal
+        self.edge = edge
+        self.playAndStart = playAndStart
+        self.openLibrary = openLibrary
+        self.onInteraction = onInteraction
+        _detent = State(initialValue: startsFull ? .large : .medium)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            TonightHeader(page: $page, pal: pal, openListening: openListening,
+            TonightHeader(page: $page, pal: pal,
                           close: { isPresented = false })
                 .padding(.horizontal, UI.lg)
                 .padding(.top, UI.xl)
@@ -64,6 +97,12 @@ struct TonightSheet: View {
                         switch page {
                         case .sounds:
                             TonightSoundsPage(audio: audio, mixStore: mixStore, pal: pal)
+                        case .listening:
+                            TonightListeningPage(audio: audio, queue: audio.queueManager, mixStore: mixStore,
+                                                 shows: $shows, undo: $undo, pal: pal,
+                                                 openEnds: { page = .ends }, openLibrary: openLibrary,
+                                                 onChoice: { showPlayer(proxy) }, onInteraction: onInteraction)
+                                .id(Self.listeningTop)
                         case .ends:
                             TonightEndsPage(audio: audio, sleepTimer: audio.sleepTimer, isPresented: $isPresented,
                                             pal: pal, playAndStart: playAndStart,
@@ -73,7 +112,17 @@ struct TonightSheet: View {
                     .padding(.vertical, UI.md)
                 }
                 .scrollBounceBehavior(.basedOnSize)
+                // Each page starts at its top: Listening is long, and its offset carried over.
+                .id(page)
             }
+            .overlay(alignment: .bottom) {
+                if let undo, page == .listening {
+                    ListeningUndoBar(undo: undo, pal: pal) { takeBack(undo) }
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .clipped()
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: undo)
 
             Rectangle()
                 .fill(pal.text.opacity(0.10))
@@ -84,8 +133,48 @@ struct TonightSheet: View {
                 .padding(.vertical, UI.sm)
         }
         .preferredColorScheme(.dark)
+        .presentationDetents([.medium, .large], selection: $detent)
+        // The offer expires on its own; SwiftUI cancels a pending expiry when it changes.
+        .task(id: undo) {
+            guard undo != nil else { return }
+            try? await Task.sleep(for: .seconds(ListeningUndo.seconds))
+            if !Task.isCancelled { undo = nil }
+        }
+        .onChange(of: page) { _, _ in onInteraction() }
+        .onChange(of: audio.loadedEpisode?.id) { _, loaded in
+            if let offer = undo, !offer.holds(loadedId: loaded) { undo = nil }
+        }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { edge.top = $0 }
         .onDisappear { edge.top = nil }
+    }
+
+    /// An episode was picked, perhaps from far down the list: back to the top, where the player now
+    /// shows it.
+    private func showPlayer(_ proxy: ScrollViewProxy) {
+        DispatchQueue.main.async {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) {
+                proxy.scrollTo(Self.listeningTop, anchor: .top)
+            }
+        }
+    }
+
+    private func takeBack(_ offer: ListeningUndo) {
+        undo = nil
+        onInteraction()
+        let queue = audio.queueManager
+        switch offer {
+        case .seek(_, let seconds):
+            let duration = audio.playbackProgress.duration
+            guard duration > 0 else { return }
+            audio.seekPodcast(to: seconds / duration)
+        case .removed(let ep, let index):
+            queue.restore(ep, at: index)
+        case .replaced(let previous, let position, let newId, let newIndex):
+            // The last episode back where it was, first in the queue; then the new one back to its
+            // own place there, or out of it if it wasn't queued.
+            audio.resumeEpisode(previous, at: position)
+            queue.putBack(newId, to: newIndex)
+        }
     }
 
     /// At half height the Ends page's commit sits below the fold, behind the pinned faders, so a
@@ -102,19 +191,17 @@ struct TonightSheet: View {
 
 /// Sounds, Listening, Ends: the app's own page control, built like `ModeSwitcher` (the system's
 /// selected segment is a light slab, the brightest thing in a dark sheet). The current page wears
-/// the ember tint with a cream label; the others are dim. "Listening" is a page in step 2; until
-/// then it opens the player, so it is never the current one.
+/// the ember tint with a cream label; the others are dim.
 struct TonightHeader: View {
     @Binding var page: TonightPage
     let pal: Palette
-    let openListening: () -> Void
     let close: () -> Void
 
     var body: some View {
         HStack(spacing: UI.sm) {
             HStack(spacing: 0) {
                 segment("Sounds", current: page == .sounds) { select(.sounds) }
-                segment("Listening", current: false, hint: "Opens the player.") { openListening() }
+                segment("Listening", current: page == .listening) { select(.listening) }
                 segment("Ends", current: page == .ends) { select(.ends) }
             }
             .padding(UI.xs)
@@ -132,8 +219,7 @@ struct TonightHeader: View {
         page = p
     }
 
-    private func segment(_ title: String, current: Bool, hint: String? = nil,
-                         action: @escaping () -> Void) -> some View {
+    private func segment(_ title: String, current: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
                 .font(.app(.subheadline, weight: .semibold))
@@ -148,7 +234,6 @@ struct TonightHeader: View {
         .buttonStyle(.plain)
         .accessibilityShowsLargeContentViewer()
         .accessibilityLabel(title)
-        .accessibilityHint(hint ?? "")
         .accessibilityAddTraits(current ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("tonightPage\(title)")
     }

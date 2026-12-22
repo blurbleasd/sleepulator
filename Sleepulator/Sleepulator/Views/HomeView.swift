@@ -13,9 +13,10 @@ struct HomeView: View {
     let mixStore: MixStore
     /// Drives the Podcasts-tab deep link when the user taps the (empty) podcast layer.
     @Binding var selectedTab: Int
-    /// The mini-player's Now Playing sheet (owned by ContentView): a presentation over Home, so
-    /// the screensaver must not fade Home, the tab bar and the mini-player behind it.
-    var nowPlayingPresented: Bool = false
+    /// A sheet or cover ContentView presents is up (Now Playing, the Tonight sheet, the breathing
+    /// on-ramp): a presentation over Home, so the screensaver must not fade Home, the tab bar and
+    /// the mini-player behind it.
+    var rootPresenting: Bool = false
     /// Bumped by ContentView on every mini-player tap: Home interaction, pushes the countdown back.
     var miniPlayerTouches: Int = 0
     /// The night ring's centre (global), measured here and owned by ContentView: Breathe centres
@@ -31,8 +32,17 @@ struct HomeView: View {
     var onLeaveTip: () -> Void = {}
     /// "No thanks" on the card: spent for good (design D6).
     var onTipCardDeclined: () -> Void = {}
-    /// The Listening row with an episode loaded: ContentView opens today's Now Playing sheet.
-    var openNowPlaying: () -> Void = {}
+    /// The Tonight sheet is ContentView's too (the mini-player opens it from any tab): whether it's
+    /// up, opening it on a page (or turning it to one), and closing it to present something else
+    /// once it has gone.
+    var tonightUp: Bool = false
+    var openTonight: (TonightPage) -> Void = { _ in }
+    var closeTonight: (_ then: @escaping () -> Void) -> Void = { _ in }
+    /// Where the Tonight sheet's top edge is: held, not observed, so only the hero's frame moves
+    /// with the sheet (`TonightHeroFrame`), never Home or its Metal backdrop.
+    var tonightEdge = TonightSheetEdge()
+    /// The optional breathing on-ramp (ContentView's cover), then `start`.
+    var breatheThenBegin: (_ start: @escaping () -> Void) -> Void = { $0() }
     /// The card actually rendered: the day it counts as shown (no rating ask that day).
     var onTipCardShown: () -> Void = {}
     /// Closing Build mix or the timer sheet is a natural break, where a rating may be asked
@@ -44,27 +54,18 @@ struct HomeView: View {
     /// The one-time "the sleep timer moved" note for people who used the app before the night ring.
     @AppStorage("hasSeenNightRingTip") private var hasSeenNightRingTip = false
     /// Set by the first session the orb starts; until then, the orb starts the layered first bed.
-    @AppStorage("hasStartedFirstSession") private var hasStartedFirstSession = false
+    @AppStorage(SessionStart.firstSessionKey) private var hasStartedFirstSession = false
+    /// Opt-in ~1-minute breathing wind-down before a Sleep session starts.
+    @AppStorage("breathingOnRamp") private var breathingOnRamp = false
     @State private var showTimerActionSheet = false
     @State private var isPlayPressed = false
     @State private var showBreathing = false
     @State private var showMix = false
-    /// The Tonight sheet (Sleep Home with `AppConfig.tonightHomeEnabled`), and the page it opens on.
-    @State private var showTonight = false
-    @State private var tonightPage: TonightPage = .sounds
-    /// Where the Tonight sheet's top edge is: held, not observed, so only the hero's frame moves
-    /// with the sheet (`TonightHeroFrame`), never Home or its Metal backdrop.
-    @State private var tonightEdge = TonightSheetEdge()
     /// The ring's slot at rest (global), and the bottom of the corner row above it: what the hero
     /// fits between when the sheet is up.
     @State private var heroSlot: CGRect = .zero
     @State private var heroTop: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var typeSize
-    /// Opt-in ~1-minute breathing wind-down before a Sleep session starts.
-    @AppStorage("breathingOnRamp") private var breathingOnRamp = false
-    @State private var showOnRamp = false
-    /// The deferred "begin playback" action, run after the on-ramp completes (or is skipped over).
-    @State private var pendingStart: (() -> Void)?
     /// Run once the timer sheet has finished dismissing — the on-ramp cover can't present while
     /// the sheet is still on screen.
     @State private var afterTimerSheet: (() -> Void)?
@@ -191,7 +192,7 @@ struct HomeView: View {
     }
     private var assistiveTechRunning: Bool { voiceOverOn || switchControlOn }
     private var presentingFromHome: Bool {
-        showMix || showTonight || showTimerActionSheet || showBreathing || showOnRamp || nowPlayingPresented
+        showMix || showTimerActionSheet || showBreathing || rootPresenting
             || modeSwitchRequest != nil
             // A ring drag is interaction too: the 3 s Sleep fade must never pull the chrome (and
             // its hit testing) out from under a finger that's still setting the night.
@@ -286,35 +287,18 @@ struct HomeView: View {
                                        binaural: SoundNames.binaural(audio.binauralPreset))
     }
 
-    /// A row tapped: Sounds and Ends open their page of the Tonight sheet; Listening opens the
-    /// player, or the Podcasts tab with nothing loaded (its own page is step 2).
+    /// A row tapped: it opens its page of the Tonight sheet.
     private func openRow(_ row: TonightRowKind) {
         switch row {
-        case .sounds: openTonight(.sounds)
-        case .ends: openTonight(.ends)
-        case .listening:
-            retireFirstRunTip()   // the card's ask was "tap a line"
-            openListening()
+        case .sounds: openTonightPage(.sounds)
+        case .listening: openTonightPage(.listening)
+        case .ends: openTonightPage(.ends)
         }
     }
 
-    private func openTonight(_ page: TonightPage) {
+    private func openTonightPage(_ page: TonightPage) {
         retireFirstRunTip()   // the card's ask was "tap a line"
-        tonightPage = page
-        showTonight = true
-    }
-
-    /// The Listening row, or the sheet's "Listening": today's Now Playing sheet with an episode
-    /// loaded, else the Podcasts tab. From the sheet it waits for the sheet to close (ContentView's
-    /// sheet can't present over Home's, and a tab switch under it would leave it up).
-    private func openListening() {
-        let open: () -> Void = audio.loadedEpisode != nil ? openNowPlaying : { selectedTab = 1 }
-        if showTonight {
-            afterMixSheet = open
-            showTonight = false
-        } else {
-            open()
-        }
+        openTonight(page)
     }
 
     private var tonightRows: some View {
@@ -389,22 +373,6 @@ struct HomeView: View {
         return SoundNames.binaural(palette.contains(binaural) ? binaural : (palette.first ?? binaural))
     }
 
-    /// How beginning playback from rest would go: resume the last mix, the first-run layered bed,
-    /// or the transport's own resume (which always lands on at least the noise bed). Decided now,
-    /// run later (the breathing on-ramp holds it), and only then counted as the first session.
-    private func resolveBegin() -> () -> Void {
-        let mix = mixStore.lastMix.flatMap { $0.noiseOn || $0.binauralOn || $0.podcastUrl != nil ? $0 : nil }
-        let begin = SessionGuards.begin(hasResumableMix: mix != nil, firstSessionStarted: hasStartedFirstSession)
-        return {
-            hasStartedFirstSession = true
-            switch begin {
-            case .resume: if let mix { audio.resumeMix(mix) }
-            case .firstBed: audio.startDefaultMix()
-            case .transport: audio.toggleMasterTransport()
-            }
-        }
-    }
-
     /// The first-run card asked for this start ("Tap the orb to begin"): retire it, as Got it does.
     private func retireFirstRunOnStart(beginsFromRest: Bool) {
         guard CoachmarkContent.startRetiresFirstRun(showing: currentTip, beginsFromRest: beginsFromRest) else { return }
@@ -422,36 +390,26 @@ struct HomeView: View {
         }
 
         // The night ring's timer starts with the session itself (AudioEngine.noteSessionEdge).
-        let begin = resolveBegin()
-        // Optional breathing wind-down before Sleep playback (never in Focus — Pomodoro starts now).
-        if breathingOnRamp && !audio.focusMode {
-            pendingStart = begin
-            // The orb stays tappable above the half-height mixer, but a cover can't present over
-            // the sheet: close it first.
-            presentAfterMix { showOnRamp = true }
+        // The breathing wind-down, when it's on, comes first (`breatheThenBegin`). The orb stays
+        // tappable above a half-height sheet, but a cover can't present over one: close it first.
+        let begin = SessionStart.resolve(audio: audio)
+        if SessionGuards.breathesFirst(onRamp: breathingOnRamp, focusMode: audio.focusMode) {
+            presentAfterMix { breatheThenBegin(begin) }
         } else {
             begin()
         }
     }
 
-    /// "Play & start timer" from the timer sheet: begin the mix (through the breathing on-ramp
-    /// when it's on), then the countdown — so a sleep timer never runs over silence. With the
-    /// on-ramp, the countdown starts when the mix does, not while you're still breathing.
+    /// "Play & start timer" from the old timer sheet: begin the mix (through the breathing on-ramp
+    /// when it's on), then the countdown. With the on-ramp, the countdown starts when the mix does,
+    /// not while you're still breathing.
     private func playAndStartTimer(minutes: Int?) {
         // The sheet only offers this with nothing playing; a Play that leaves the ring where it was
         // (All night again) doesn't reach the ring's own retire, so this start does it.
         retireFirstRunOnStart(beginsFromRest: !audio.isAnythingPlaying)
-        let begin = resolveBegin()
-        let session = {
-            // The sheet has already set the ring to `minutes` (or All night when nil), so the
-            // engine's session-start rule times the night as the mix begins; start it here only if
-            // that didn't (no churn). All night starts no timer.
-            begin()
-            if let minutes, audio.sleepTimer.timerRemaining <= 0 { audio.sleepTimer.startSleepTimer(minutes: minutes) }
-        }
-        if breathingOnRamp && !audio.focusMode {
-            pendingStart = session
-            afterTimerSheet = { showOnRamp = true }
+        let session = SessionStart.resolve(audio: audio, timedFor: minutes)
+        if SessionGuards.breathesFirst(onRamp: breathingOnRamp, focusMode: audio.focusMode) {
+            afterTimerSheet = { breatheThenBegin(session) }
         } else {
             session()
         }
@@ -464,9 +422,8 @@ struct HomeView: View {
         if showMix {
             afterMixSheet = present
             showMix = false
-        } else if showTonight {
-            afterMixSheet = present
-            showTonight = false
+        } else if tonightUp {
+            closeTonight(present)
         } else {
             present()
         }
@@ -477,7 +434,7 @@ struct HomeView: View {
         if !hasSeenNightRingTip { hasSeenNightRingTip = true }   // they found the timer
         if tonight {
             // The Ends page: the timer sheet lives there now.
-            if showTonight { tonightPage = .ends } else { openTonight(.ends) }
+            openTonightPage(.ends)
             return
         }
         presentAfterMix { showTimerActionSheet = true }
@@ -682,7 +639,7 @@ struct HomeView: View {
                                                   lengthMinutes: nightLengthBinding,
                                                   dragging: $ringDragging,
                                                   openOptions: openTimerOptions,
-                                                  adjustable: !showTonight)
+                                                  adjustable: !tonightUp)
                                     }
                                     .frame(width: NightRing.frameSize, height: NightRing.frameSize)
                                 }
@@ -911,7 +868,7 @@ struct HomeView: View {
                     } else if dy < -60 && abs(dy) > abs(dx) * 1.3 {
                         if audio.ambientScreensaver { wakeChrome() }
                         if tonight {
-                            openTonight(.sounds)                  // swipe up → tonight's sounds
+                            openTonightPage(.sounds)                  // swipe up → tonight's sounds
                         } else {
                             retireFirstRunTip()
                             showMix = true                        // swipe up → open the mixer
@@ -967,20 +924,6 @@ struct HomeView: View {
         .fullScreenCover(isPresented: $showBreathing) {
             BreathingView(isPresented: $showBreathing)
         }
-        .fullScreenCover(isPresented: $showOnRamp) {
-            BreathingOnRampView(
-                onBegin: {
-                    showOnRamp = false
-                    let start = pendingStart
-                    pendingStart = nil
-                    start?()
-                },
-                onCancel: {
-                    showOnRamp = false
-                    pendingStart = nil
-                }
-            )
-        }
         .sheet(isPresented: $showTimerActionSheet, onDismiss: {
             let next = afterTimerSheet
             afterTimerSheet = nil
@@ -994,23 +937,6 @@ struct HomeView: View {
                 // Let the home scene drift dimly behind the sheet so the glass panels have real
                 // moving content to refract — the difference between a flat box and real glass.
                 .presentationBackground(pal.bg.opacity(reduceTransparency ? 1 : 0.72))
-        }
-        .sheet(isPresented: $showTonight, onDismiss: {
-            // The Ends page's Play hands the on-ramp over as the timer sheet's did; the rest
-            // (the player, a cover, a confirm) as the mixer's did.
-            let next = afterMixSheet ?? afterTimerSheet
-            afterMixSheet = nil
-            afterTimerSheet = nil
-            if let next { next() } else { naturalBreak() }
-        }) {
-            TonightSheet(audio: audio, mixStore: mixStore, page: $tonightPage, isPresented: $showTonight,
-                         pal: pal, edge: tonightEdge, playAndStart: playAndStartTimer,
-                         openListening: openListening)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-                .presentationBackground(pal.bg.opacity(reduceTransparency ? 1 : 0.72))
-                // At half height the scene stays live and the orb tappable, as the mixer's did.
-                .presentationBackgroundInteraction(.enabled(upThrough: .medium))
         }
         .sheet(isPresented: $showMix, onDismiss: {
             let next = afterMixSheet
