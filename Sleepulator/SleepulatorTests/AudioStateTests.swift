@@ -4513,7 +4513,9 @@ final class PodcastItemEndTests: XCTestCase {
         p.onQueueAdvance = { advances.append(($0, $1)) }
         let id = "short-\(UUID().uuidString)"
         p.play(url: try wav(seconds: 1), id: id, title: "Short", resume: false)
-        let ended = await waitUntil(10) { !advances.isEmpty }
+        // Long, and it costs nothing when all is well: the wait ends with the episode. On a stalled CI
+        // simulator (2026-12-03) the player only began 11.6 s in, just past the 10 s this used to allow.
+        let ended = await waitUntil(40) { !advances.isEmpty }
         XCTAssertTrue(ended, "a one-second episode must reach its end")
         XCTAssertEqual(advances.first?.id, id)
         XCTAssertEqual(advances.first?.finished, true)
