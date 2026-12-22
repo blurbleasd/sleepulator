@@ -3,8 +3,8 @@
 **Status:** design brief, confirmed by the user on 2026-11-29, with a second round of decisions the
 same day (below). Step 1 built 2026-12-03 on main after PR #55 (local commits on
 `claude/hungry-almeida-a30d17`, not pushed), on the phone since that day. Step 2 built 2026-12-22 on
-top of it (local commits on `claude/tonight-listening-page`, not pushed, not on the phone:
-TESTING.md §AF). See the two "As built" sections.
+top of it (local commits on `claude/tonight-listening-page`, not pushed), on the phone since that
+day (TESTING.md §AF owed). See the two "As built" sections.
 **Source:** the whole-app critique of 2026-11-29 (26/40), first priority issue: "one night, three
 apps". Product record: `PRODUCT.md`.
 
@@ -535,7 +535,9 @@ yet looked at there: TESTING.md §AD is owed.
 Built on step 1's branch, behind the same `AppConfig.tonightHomeEnabled`. What prompted it: "it's
 annoying to have to switch tabs to access the podcast player." From Sleep Home the Listening row
 now opens its page whether or not an episode is loaded, and an episode can be chosen and played
-there. **Not on the phone.** Where the build differs from the text above, and why:
+there. **On the phone since 2026-12-22, about 11:25 EST:** a Debug build of `bfe7915` (local
+branch `claude/phone-tonight-step-2`: this plus `claude/timer-card-stays`), the same 126 data files
+before and after. Not yet looked at there: TESTING.md §AF is owed. Where the build differs from the text above, and why:
 
 - **No 150 pt artwork.** A 56 pt cover sits beside the title at both heights (the user's answer), so
   the page is the same at half and full height and the list starts higher.
