@@ -226,8 +226,8 @@ Why the rules:
 - **The night veil:** on other tabs with All night it would black out daytime listening. It's part
   of the root view, so it can't cover sheets; that's why it waits for them. The countdown changes
   on every touch, which is why it isn't `@State`. The glance shows the ember and the night line,
-  dim on black. A tap counts as the wake until the glance has faded. The idle Now Playing sheet is
-  closed because it's the brightest surface on the night screen; never under VoiceOver or Switch
+  dim on black. A tap counts as the wake until the glance has faded. The idle Tonight or Now Playing
+  sheet is closed because it's the brightest surface on the night screen; never under VoiceOver or Switch
   Control, which reach it without touches. XCUITest still lists SwiftUI elements hidden from
   accessibility (even Home's opacity-0 chrome), hence the Voice Control check; §M7 covers the
   mini-player because §Q.5 runs where the bar isn't rendered.

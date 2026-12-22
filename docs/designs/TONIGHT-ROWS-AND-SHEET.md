@@ -2,8 +2,9 @@
 
 **Status:** design brief, confirmed by the user on 2026-11-29, with a second round of decisions the
 same day (below). Step 1 built 2026-12-03 on main after PR #55 (local commits on
-`claude/hungry-almeida-a30d17`, not pushed); see "As built". Not yet on the phone (TESTING.md §AD).
-Step 2 not started.
+`claude/hungry-almeida-a30d17`, not pushed), on the phone since that day. Step 2 built 2026-12-22 on
+top of it (local commits on `claude/tonight-listening-page`, not pushed, not on the phone:
+TESTING.md §AF). See the two "As built" sections.
 **Source:** the whole-app critique of 2026-11-29 (26/40), first priority issue: "one night, three
 apps". Product record: `PRODUCT.md`.
 
@@ -456,10 +457,11 @@ their fonts, brightness and stray details are not the design.
 
 ## Open
 
-- Whether the full-height player keeps its 150 pt artwork. A generated picture of the page without
+- **Answered 2026-12-22: drop it**, the small artwork at both heights. The question was whether the
+  full-height player keeps its 150 pt artwork. A generated picture of the page without
   it showed the player, the queue and five recent episodes on one screen; with it, the list the
   user picks from every night starts lower. Recommendation: drop it and keep the small artwork at
-  both heights. It changes a surface the user has today, so it is theirs to decide.
+  both heights. It changes a surface the user had, so it was theirs to decide.
 - Matching episodes' loudness automatically would remove the nightly rebalance. Revisit after a
   week with "Soften loud moments". This is an audio change and would need its own phone pass.
 
@@ -528,3 +530,39 @@ yet looked at there: TESTING.md §AD is owed.
   scene (160), with the status bar hidden. The status bar and the idle tab icons are the system's
   white, as the table above records.
 
+## As built: step 2 (2026-12-22)
+
+Built on step 1's branch, behind the same `AppConfig.tonightHomeEnabled`. What prompted it: "it's
+annoying to have to switch tabs to access the podcast player." From Sleep Home the Listening row
+now opens its page whether or not an episode is loaded, and an episode can be chosen and played
+there. **Not on the phone.** Where the build differs from the text above, and why:
+
+- **No 150 pt artwork.** A 56 pt cover sits beside the title at both heights (the user's answer), so
+  the page is the same at half and full height and the list starts higher.
+- **The line under the title** is the show's name, and gives way to "Loading…" or a stream's
+  trouble. It and the scrubber's row keep their height, so the transport never moves under a thumb.
+- **Reorder and remove are in a quiet menu** at the end of each Up next row (Move up, Move down,
+  Remove from Up next). Today's three lit buttons per row leave a one-line title no room.
+- **Up next shows five, then "Show all".** Queues of hundreds exist, and Recent and Browse would
+  sit below all of it. Shuffle and Next stay in its heading, cream.
+- **"Recent from" follows the player,** then last night's episode, then the queue's head. With none
+  of them in the library it's the show with the newest episode, so a library always offers a pick.
+- **"Next" is offered only with nothing loaded.** With a player up, Next is the queue's.
+- **One undo at a time,** pinned above the faders for 8 seconds: "Back to 41:20" after a long scrub,
+  "Undo" after a removal, "Go back" after an episode replaced one that was playing. Go back returns
+  to where it was and puts the new episode back where it sat in the queue (or out of it). It's
+  offered only when the old episode is still in the queue or the library: the player can hold a
+  title-only stand-in, which mustn't be queued. Next offers it too.
+- **A pick scrolls back up** to the player, which now shows it.
+- **Browse and All episodes leave for the Podcasts tab** once the sheet has closed; "All episodes"
+  opens the show's page there and "Add a podcast" opens the Add sheet (`LibraryRequest`).
+- **The page reads library.json itself,** off the main thread, and never writes it. Nothing that
+  depends on it shows until it's read, so "Add a podcast" can't flash over a full library.
+- **Ownership.** `ContentView` owns the sheet, the breathing on-ramp and what follows the sheet's
+  close (`closeTonight(then:)`); `SessionStart` holds how a session begins, for Home and the Ends
+  page alike. From the mini-player the sheet opens at full height, solid, and the page behind takes
+  no taps; over Home it stays see-through and live at half height.
+- **An idle sheet closes for the veil** on any page (`SessionGuards.veilTimeout`, `.closeSheet`). A
+  dialog over it ("Name your mix") still makes the veil wait, as do VoiceOver and Switch Control.
+- **The old player stays** (`NowPlayingSheet`, with its own timer sheet) for Focus and for Sleep with
+  the switch off. In Sleep nothing opens it.

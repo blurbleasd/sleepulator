@@ -1273,8 +1273,8 @@ at night.
    ✅ Tap Ends, then Sounds: the page changes, no sideways swipe. ✅ "Overall volume" is pinned at
    the bottom of each page, with its mute button; with an episode loaded "Podcast volume" sits
    above it. ✅ Each moves its level as Home's master fader and the player's did; mute mutes.
-   Tap Listening in the header: ✅ the sheet closes and Now Playing opens (with nothing loaded, the
-   Podcasts tab).
+   Tap Listening in the header: ✅ its page (§AF; in a step 1 build the sheet closed for Now Playing
+   or the Podcasts tab).
 6. **The Sounds page.** ✅ Saved mixes as chips (the playing one with the faint amber fill), "Save
    mix" at the end while a sound is on. ✅ The noise row titled with its sound ("Brown"), the
    binaural row with its pick and a small "binaural beat". ✅ With a row off, its choices still
@@ -1298,8 +1298,9 @@ at night.
 10. **Settings.** ✅ Settings ▸ Display has "Backdrop" (the scenes for the mode you're in) above
     "Moving scenes"; picking one changes Home's sky. ✅ Settings ▸ Sleep has "Breathing exercise",
     which opens the minute of breathing without starting the mix.
-11. **The veil.** Leave a playing session untouched with the sheet up: ✅ the veil waits while it's
-    up (step 2 closes an idle sheet). Close it and leave the phone: ✅ the veil drops a minute later.
+11. **The veil.** Leave a playing session untouched with the sheet up: ✅ a
+    minute later the sheet closes and the veil drops (§AF.8; in a step 1 build the veil waited).
+    Close it and leave the phone: ✅ the veil drops a minute later.
 12. **Lock screen and AirPods.** ✅ Play, pause and skip from the lock screen and AirPods work as
     before, and starting from them starts the ring's timer.
 13. **Large text.** Largest size. ✅ Each row stacks its label over its value; the ring is smaller;
@@ -1308,6 +1309,56 @@ at night.
     tonight's sounds."; Listening reads the whole title. ✅ The corner reads "Mode, Sleep". ✅ In the
     sheet the pages read as buttons with the current one selected; the faders read "Podcast
     volume" and "Overall volume". Voice Control: ✅ "Tap Sounds", "Tap Ends", "Tap Mode".
+
+---
+
+### AF. Tonight, step 2: the Listening page (added 2026-12-22, not yet on a phone)
+The Listening row, and the mini-player's title in Sleep, open one page: the player, then what else
+there is to play (`docs/designs/TONIGHT-ROWS-AND-SHEET.md`, "As built: step 2"). It calls the same
+engine and queue functions the Podcasts tab and the old player call, but they're reached from new
+places, so steps 3 to 6 need real episodes and step 9 a locked, timed night. Sleep mode, a Debug
+build installed over the last one. The phone's build must also hold the timer-card fix
+(`claude/timer-card-stays`, §AE).
+
+1. **Nothing loaded.** Force-quit, open, tap Listening. ✅ The sheet opens on Listening over Home;
+   the tab doesn't change. ✅ "Carry on" with last night's episode, the time left, Resume and "Back 5
+   min"; "Next from …"; "Up next"; "Recent from …" (five, then "All episodes"); "Browse podcasts".
+   ✅ Nothing jumps in late or flashes "Add a podcast".
+2. **The player.** With an episode loaded: ✅ a small cover, the title, the show; the scrubber; back,
+   play, forward on a row of their own at the old size; under them how tonight ends and the speed.
+   ✅ Nothing brighter than the cream, amber only on what's on and the disc. Drag the podcast volume
+   for a few seconds: ✅ smooth. ✅ Pause, seek and speed work; "Can't soften loud moments…" shows
+   only for such a stream.
+3. **The four ways to choose.** Each from Home, without leaving the sheet: (a) Resume, then on
+   another night "Back 5 min": ✅ it starts where you stopped, or 5 minutes before. (b) A row in Up
+   next. (c) A row in Recent. (d) "All episodes" or "Browse podcasts": ✅ the sheet closes, then the
+   show's page or the Podcasts tab; play one there. ✅ Each plays aloud, the page scrolls up to it, a
+   half-played one starts at its place, the row on Home names it, and the ring's timer starts if
+   nothing was playing.
+4. **Go back.** While one plays, tap another. ✅ "Stopped “…”  Go back" above the faders. Tap it:
+   ✅ the first plays on from where it was, and the second is back in its place in Up next (or gone
+   if it wasn't queued). Again with Next. ✅ Left alone, the offer goes after about 8 seconds.
+5. **Up next.** A row's "…" menu: ✅ Move up, Move down, Remove. Remove: ✅ "Undo" puts it back in
+   place. ✅ Shuffle leaves the playing one alone. ✅ Next plays the next one and doesn't mark the
+   last as played or delete its download. A long queue: ✅ five, then "Show all", and it scrolls.
+6. **A long scrub.** Drag the scrubber more than two minutes. ✅ "Back to 41:20" returns there. Airplane
+   mode, an episode that isn't downloaded: ✅ "Try again" and "Play next" where the scrubber was.
+7. **The timer line.** Tap how tonight ends: ✅ the Ends page of the same sheet, never a second one.
+   With the breathing exercise on before sleep, start from Ends at rest: ✅ the sheet closes, the
+   breathing shows, then sound.
+8. **The veil.** Sound playing, leave the phone with the sheet up on Listening. ✅ After a minute the
+   sheet closes and the screen goes black. ✅ Not while "Name your mix" is up. With VoiceOver on: ✅ the
+   sheet stays.
+9. **From other tabs, and a night.** On Podcasts, then on Settings, tap the mini-player's title:
+   ✅ the same sheet at full height, solid, on Listening. ✅ The Sounds and Ends pages work there. Close
+   it: ✅ the same tab. Then choose an episode from the page, set 45 minutes on Ends, lock the phone:
+   ✅ it fades and stops on time.
+10. **Focus.** ✅ The mini-player opens the old player, with its own timer line, as before.
+11. **Large text, VoiceOver, Voice Control.** Largest size: ✅ rows wrap to a few lines with the length
+    under; the transport stays on one row. ✅ A row reads its title, "Unplayed" or "Played" or "In the
+    player", its length, "Plays now".
+12. **An empty library** (a spare phone or simulator): ✅ a line and "Add a podcast", which opens the
+    Add sheet on the Podcasts tab.
 
 ---
 
