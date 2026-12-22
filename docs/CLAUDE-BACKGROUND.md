@@ -158,6 +158,16 @@ Why the rules:
   Before `UntimedNight`, All night never darkened.
 - **Stop after this episode:** left on the playback clock through a pause, the bed played all
   night.
+- **The timer's card:** 2026-12-01, two cards outlived their timers. The AirPods went at 02:59
+  with a timer due at 03:28; the silent app was suspended, nothing ran at 03:28, and its card
+  stayed until a tick at 07:15 found the deadline 13646 s gone. Earlier, a run that died at 23:10
+  (the journal's `died` night) had a card up for its 22:10 timer; the new run ended only its own
+  card, so the 22:10 one was never ended (iOS keeps a card up to 8 hours, then up to 4 more on the
+  lock screen). Drawn after its end, the card fell back to `timerRemaining`, the starting length,
+  so it read like a timer still running. A card can't end itself without a push server, so the
+  hand-off (`.after(deadline)`) is the only out-of-process end the app has. Its cost, a handed-off
+  card that keeps counting but loses "+15m" (and the tail line), was put to the person, who
+  decided on 2026-12-03: "keep b05e793" (the hand-off commit).
 - **The night journal:**
   - `timedNightMinimumLive` exists for a deadline that passed while the app slept, fired by a
     morning lock-screen Play: that ends a night that hardly played.

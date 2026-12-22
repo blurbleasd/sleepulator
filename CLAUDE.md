@@ -226,6 +226,16 @@ code a rule protects. If the two disagree, this file wins.
   (`SleepTimerService.podcastPaused`). The episode's end goes through `episodeEnded()` (the tail if
   set, else the stop). In the tail an ended episode tidies the queue and never auto-plays the
   next; only a person's pick lifts the tail.
+- **The timer's lock-screen card is ended by kind, and handed off when the app may sleep.**
+  `SleepTimerService` ends every sleep-timer card the system lists (`cards`,
+  `SleepTimerCardHosting`), never only its own handle: at launch (`endLeftoverCards`; no timer
+  survives a relaunch, and a force-quit leaves the card up), at every stop or restart, and in the
+  foreground when no timer runs. When the sound stops with the app in the background (the stop
+  edge, `soundStopped`, one main-queue turn later; or `handleAppBackground` over silence), the
+  card is ended to be removed at the timer's end (`SleepTimerCardRule`, `.handOff`): from then on
+  it can't change, so no "+15m" (`isHandedOff`) and no tail line, until the foreground puts up a
+  fresh one. Past its end a card reads "Timer ended" (`SleepTimerCardFace`), never the length
+  it started with. Device step: TESTING.md §AE.
 - **The night journal only observes.** `NightJournal` never changes playback. It takes the
   engine's edges (`noteSessionEdge`, `beginSleepNight`, the Focus switch, an interruption's begin
   and, with the bed back, its end), live-audio ticks (the RMS tap and the podcast clock; gaps over

@@ -333,6 +333,7 @@ final class AudioEngine: ObservableObject {
     private func noteSessionEdge(wasPlaying: Bool) {
         if wasPlaying, !isAnythingPlaying {
             sleepTimer.noteSleepSessionStopped()
+            sleepTimer.soundStopped()
             nightJournal.sessionStopped()
             return
         }
@@ -653,7 +654,12 @@ final class AudioEngine: ObservableObject {
         sleepTimer.updateFadeMultFn = { [weak self] mult in
             self?.fadeMultiplier = mult
         }
-        
+        // The timer's lock-screen card asks what plays when it's looked at (SleepTimerCardRule).
+        sleepTimer.isPlayingFn = { [weak self] in self?.isAnythingPlaying ?? false }
+        // No timer survives a relaunch, so a sleep-timer card on the lock screen now is one an
+        // earlier run left up (a force-quit, a crash, an install over the app).
+        sleepTimer.endLeftoverCards()
+
         genEngine.onRMSUpdate = { [weak self] power in
             guard let self else { return }
             self.rmsPower = power
@@ -1730,5 +1736,8 @@ final class AudioEngine: ObservableObject {
         // Force any deferred mixes.json write to run — a preset saved in the last half-second
         // must not be lost if the app is jettisoned overnight.
         mixStore.flushPendingWrites()
+        // Silent in the background, the app is about to be suspended: a running timer's card is
+        // handed to the system to go at the timer's end (SleepTimerCardRule).
+        sleepTimer.reviewCard(appActive: false)
     }
 }
