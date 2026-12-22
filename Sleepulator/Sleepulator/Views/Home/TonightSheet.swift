@@ -65,7 +65,7 @@ struct TonightSheet: View {
     @State private var undo: ListeningUndo?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let listeningTop = "listeningTop"
+    private static let pageTop = "pageTop"
 
     init(audio: AudioEngine, mixStore: MixStore, page: Binding<TonightPage>, isPresented: Binding<Bool>,
          pal: Palette, edge: TonightSheetEdge, playAndStart: @escaping (_ minutes: Int?) -> Void,
@@ -102,7 +102,6 @@ struct TonightSheet: View {
                                                  shows: $shows, undo: $undo, pal: pal,
                                                  openEnds: { page = .ends }, openLibrary: openLibrary,
                                                  onChoice: { showPlayer(proxy) }, onInteraction: onInteraction)
-                                .id(Self.listeningTop)
                         case .ends:
                             TonightEndsPage(audio: audio, sleepTimer: audio.sleepTimer, isPresented: $isPresented,
                                             pal: pal, playAndStart: playAndStart,
@@ -110,6 +109,7 @@ struct TonightSheet: View {
                         }
                     }
                     .padding(.vertical, UI.md)
+                    .id(Self.pageTop)   // outside the padding, so going back up keeps it
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 // Each page starts at its top: Listening is long, and its offset carried over.
@@ -153,7 +153,7 @@ struct TonightSheet: View {
     private func showPlayer(_ proxy: ScrollViewProxy) {
         DispatchQueue.main.async {
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) {
-                proxy.scrollTo(Self.listeningTop, anchor: .top)
+                proxy.scrollTo(Self.pageTop, anchor: .top)
             }
         }
     }

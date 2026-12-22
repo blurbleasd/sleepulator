@@ -1357,6 +1357,8 @@ build installed over the last one. The phone's build must also hold the timer-ca
 11. **Large text, VoiceOver, Voice Control.** Largest size: ✅ rows wrap to a few lines with the length
     under; the transport stays on one row. ✅ A row reads its title, "Unplayed" or "Played" or "In the
     player", its length, "Plays now".
+    After replacing a playing episode with VoiceOver on: ✅ "Go back" can be reached by swiping before it
+    goes (a simulator read of the tree put the row beneath it first when explored by touch).
 12. **An empty library** (a spare phone or simulator): ✅ a line and "Add a podcast", which opens the
     Add sheet on the Podcasts tab.
 

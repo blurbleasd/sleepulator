@@ -646,15 +646,23 @@ struct ListeningUndoBar: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: UI.sm)
-            Button(undo.action, action: action)
-                .font(.app(.subheadline, weight: .semibold))
-                .foregroundColor(pal.text)
-                .buttonStyle(.plain)
-                .frame(minHeight: 44)
-                .fixedSize()
-                .accessibilityIdentifier("listeningUndo")
+            Button(action: action) {
+                Text(undo.action)
+                    .font(.app(.subheadline, weight: .semibold))
+                    .foregroundColor(pal.text)
+                    .fixedSize()
+                    .padding(.horizontal, UI.lg)
+                    .frame(minHeight: 48)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("listeningUndo")
         }
-        .padding(.horizontal, UI.lg)
+        .padding(.leading, UI.lg)
+        // The whole bar takes its touches: it lies over the page's own controls (the speed menu, a
+        // row), and one just off the words mustn't reach them.
+        .contentShape(Capsule())
+        .onTapGesture {}
         // Solid: the rows scroll right under it.
         .background(Capsule().fill(pal.bg).overlay(Capsule().fill(pal.text.opacity(0.10))))
         .overlay(Capsule().strokeBorder(pal.text.opacity(0.12), lineWidth: 1))
