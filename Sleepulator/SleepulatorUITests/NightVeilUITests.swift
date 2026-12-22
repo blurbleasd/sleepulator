@@ -86,6 +86,33 @@ final class NightVeilUITests: XCTestCase {
         // checking everything it's for. (Focus's test pauses inside its 10 s fade, and asserts it.)
     }
 
+    // Value: protects=an idle Tonight sheet closes and the veil drops over it, as the old player's did; fails_when=ContentView stops counting the sheet (veilTimeout's idleSheetUp), so the lit page waits all night; why_new=the sheet moved to ContentView and step 1's made the veil wait; seam=-veilDelaySeconds (Debug-only)
+    @MainActor
+    func testAnIdleListeningPageClosesForTheVeil() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = Self.quietHome + [
+            "-nightLengthMinutes", "<real>0</real>",
+            "-focusMode", "<false/>",
+            "-autoNightDim", "<true/>",
+            "-veilDelaySeconds", "<real>15</real>",
+        ]
+        app.launch()
+        let page = app.buttons["tonightPageListening"]
+        let veil = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", Self.veilLabel)).firstMatch
+        XCTAssertTrue(app.buttons["tonightSounds"].waitForExistence(timeout: 15), "No Sleep Home")
+        // Sounds on, and the sheet left up, turned to Listening: that tap is the last touch.
+        startNoiseFromTheMixer(app, leaveSheetUp: true)
+        for _ in 0..<3 where !page.isSelected {
+            page.tap()
+            _ = waitUntil(timeout: 3) { page.isSelected }
+        }
+        XCTAssertTrue(page.isSelected, "The sheet didn't turn to Listening")
+        XCTAssertTrue(veil.waitForExistence(timeout: 35), "No veil: the idle sheet held it off")
+        XCTAssertTrue(page.waitForNonExistence(timeout: 5), "The sheet stayed lit over the veil")
+    }
+
     /// What the looks after the veil's wake tap saw (`lookAfterTheWake`).
     private enum WakeLook { case woke, screensaverStayed, tooLateToTell }
 
@@ -229,7 +256,7 @@ final class NightVeilUITests: XCTestCase {
     /// orb resumes the saved "Last Night" mix, which on a test simulator can be a podcast episode
     /// that won't load (then nothing plays). The switch always starts the generative bed.
     @MainActor
-    private func startNoiseFromTheMixer(_ app: XCUIApplication) {
+    private func startNoiseFromTheMixer(_ app: XCUIApplication, leaveSheetUp: Bool = false) {
         let tonight = app.homeMode != "Focus"
         let noise = app.switches.matching(NSPredicate(format: "label IN %@", Self.noiseNames)).firstMatch
         if tonight {
@@ -278,6 +305,7 @@ final class NightVeilUITests: XCTestCase {
 
         if tonight {
             // Close the sheet by its xmark, checked and gone round.
+            if leaveSheetUp { return }
             let close = app.buttons["Close"]
             for _ in 0..<3 where noise.exists {
                 if close.exists { close.tap() }

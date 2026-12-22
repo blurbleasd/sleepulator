@@ -292,6 +292,52 @@ final class HomeLayoutUITests: XCTestCase {
         XCTAssertTrue(ends.isHittable, "The Ends row is covered after returning to Sleep Home")
     }
 
+    /// The Listening row opens its page of the Tonight sheet over Home, loaded episode or not: it
+    /// used to switch to the Podcasts tab with nothing loaded. The page always ends in a way to the
+    /// Podcasts tab ("Browse podcasts", or "Add a podcast" with no shows), and the header turns to
+    /// the other pages in the same sheet.
+    /// Value: protects=the Listening row and header stay on Home's tab and reach a real page;
+    /// fails_when=the row switches tabs, opens another sheet, or the page renders nothing to choose;
+    /// why_new=the page is new and its wiring has no pure rule; seam=none; no_claim=playing a pick
+    /// (it would persist a queue in the app the unit tests are hosted in; TESTING §AF)
+    @MainActor
+    func testListeningOpensItsPageWithoutLeavingHome() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-ambientMotion", "<false/>", "-uiTestIsolated", "<true/>"]
+        app.launch()
+        let row = app.buttons["tonightListening"]
+        XCTAssertTrue(app.buttons["modeMenu"].waitForExistence(timeout: 15), "No mode button on Home")
+        XCTAssertTrue(app.pickMode("Sleep"), "Couldn't switch Home to Sleep")
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "No Listening row")
+
+        // CI drops synthesized taps: each checks its effect and goes round again.
+        let segment = app.buttons["tonightPageListening"]
+        for _ in 0..<3 where !segment.exists {
+            row.tap()
+            _ = segment.waitForExistence(timeout: 3)
+        }
+        XCTAssertTrue(waitUntil(timeout: 5) { segment.exists && segment.isSelected },
+                      "The Listening row didn't open the Listening page")
+        let way = app.buttons.matching(NSPredicate(format: "label IN %@", ["Browse podcasts", "Add a podcast"])).firstMatch
+        XCTAssertTrue(way.waitForExistence(timeout: 5), "The Listening page has no way to more podcasts")
+        XCTAssertFalse(app.tabBars.buttons["Podcasts"].isSelected, "The Listening row left Home for the Podcasts tab")
+
+        let ends = app.buttons["tonightPageEnds"]
+        for _ in 0..<3 where !ends.isSelected {
+            ends.tap()
+            _ = waitUntil(timeout: 3) { ends.isSelected }
+        }
+        XCTAssertTrue(ends.isSelected && !way.exists, "The header didn't turn from Listening to Ends")
+
+        let close = app.buttons["Close"]
+        for _ in 0..<3 where close.exists {
+            close.tap()
+            if close.waitForNonExistence(timeout: 3) { break }
+        }
+        XCTAssertTrue(waitUntil(timeout: 5) { !segment.exists && row.isHittable }, "Close didn't lead back to Home")
+    }
+
     /// Puts the app back in Sleep for the tests that follow (the unit tests hosted in this app read
     /// its persisted mode), from wherever an assertion stopped the Focus test: Now Playing up, on
     /// Podcasts, the controls faded, a session running. Goes round again like the test's own taps,
