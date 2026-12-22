@@ -535,7 +535,7 @@ yet looked at there: TESTING.md §AD is owed.
 Built on step 1's branch, behind the same `AppConfig.tonightHomeEnabled`. What prompted it: "it's
 annoying to have to switch tabs to access the podcast player." From Sleep Home the Listening row
 now opens its page whether or not an episode is loaded, and an episode can be chosen and played
-there. **On the phone since 2026-12-22, about 11:25 EST:** a Debug build of `bfe7915` (local
+there. **On the phone since 2026-12-22, about 11:22 EST:** a Debug build of `bfe7915` (local
 branch `claude/phone-tonight-step-2`: this plus `claude/timer-card-stays`), the same 126 data files
 before and after. Not yet looked at there: TESTING.md §AF is owed. Where the build differs from the text above, and why:
 

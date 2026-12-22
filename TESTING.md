@@ -1312,7 +1312,7 @@ at night.
 
 ---
 
-### AF. Tonight, step 2: the Listening page (added 2026-12-22, on the phone since that day, not yet checked)
+### AF. Tonight, step 2: the Listening page (added 2026-12-22, `bfe7915` on the phone since that day about 11:22 EST, not yet checked)
 The Listening row, and the mini-player's title in Sleep, open one page: the player, then what else
 there is to play (`docs/designs/TONIGHT-ROWS-AND-SHEET.md`, "As built: step 2"). It calls the same
 engine and queue functions the Podcasts tab and the old player call, but they're reached from new
