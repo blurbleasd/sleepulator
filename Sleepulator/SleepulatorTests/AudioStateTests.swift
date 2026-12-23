@@ -1139,6 +1139,287 @@ final class FakePomodoroActivities: PomodoroActivityHosting {
 }
 #endif
 
+#if canImport(ActivityKit)
+/// ActivityKit's stand-in for the sleep timer's lock-screen cards: ids, put up and ended at once.
+/// An end records whether the card goes at once (`removeAt` nil) or stays until a date.
+final class FakeSleepTimerCards: SleepTimerCardHosting {
+    var up: [String]
+    var ended: [(id: String, removeAt: Date?, state: SleepTimerAttributes.ContentState)] = []
+    /// ActivityKit refusing a request, as it does with the app in the background.
+    var refuses = false
+    private var made = 0
+    init(up: [String] = []) { self.up = up }
+    var enabled: Bool { true }
+    func listed() -> [String] { up }
+    func request(_ content: ActivityContent<SleepTimerAttributes.ContentState>) -> String? {
+        guard !refuses else { return nil }
+        made += 1
+        up.append("card-\(made)")
+        return up.last
+    }
+    func update(_ id: String, _ content: ActivityContent<SleepTimerAttributes.ContentState>) {}
+    func end(_ ids: [String], _ content: ActivityContent<SleepTimerAttributes.ContentState>, removeAt: Date?) {
+        ended += ids.map { ($0, removeAt, content.state) }
+        up.removeAll { ids.contains($0) }
+    }
+    var endedIds: [String] { ended.map(\.id) }
+}
+
+extension SleepTimerService {
+    /// This service on a quiet backstop and fake cards: a real `Activity.request` is IPC in the
+    /// test host and can stall there about 3 s.
+    func onFakeCards(_ cards: FakeSleepTimerCards) -> SleepTimerService {
+        final class Quiet: SleepTimerBackstopScheduling {
+            func schedule(after seconds: TimeInterval) {}
+            func cancel() {}
+        }
+        backstop = Quiet()
+        self.cards = cards
+        return self
+    }
+}
+
+/// The sleep timer's card on the lock screen ends whoever put it up. On 2026-12-01 a run of the
+/// app died at 23:10 with its 22:10 timer's card up; the new run ended only its own card, so the
+/// old one stayed past its 00:10 end (the playback log and the night journal's "died" record).
+@MainActor
+final class SleepTimerCardTests: XCTestCase {
+    /// Value: protects=a card an earlier run left up is ended when the app launches; fails_when=
+    /// endLeftoverCards stops ending listed cards, or AudioEngine stops calling it; why_new=the
+    /// orphan of 2026-12-01; seam=SleepTimerService.cards; no_claim=ActivityKit removing it from
+    /// the lock screen (TESTING.md §AE)
+    func testLaunchEndsACardAnEarlierRunLeftUp() {
+        let cards = FakeSleepTimerCards(up: ["orphan"])
+        let svc = SleepTimerService().onFakeCards(cards)
+        svc.endLeftoverCards()
+        XCTAssertEqual(cards.endedIds, ["orphan"])
+        XCTAssertNil(cards.ended.first?.removeAt, "gone at once, not left showing")
+    }
+
+    /// Value: protects=a start ends whatever was up and keeps its own card; a stop ends that card
+    /// and any other still listed; fails_when=the end goes back to this run's handle only, or
+    /// reads the list after the new card's request; why_new=no test covered the sleep timer's
+    /// card; seam=SleepTimerService.cards; no_claim=ActivityKit itself
+    func testAStartEndsWhatWasUpAndAStopEndsEveryCard() {
+        let cards = FakeSleepTimerCards(up: ["orphan"])
+        let svc = SleepTimerService().onFakeCards(cards)
+
+        svc.startSleepTimer(minutes: 30)
+        XCTAssertEqual(cards.endedIds, ["orphan"], "an earlier run's card is ended by the start")
+        XCTAssertEqual(cards.up, ["card-1"], "the new timer's card stays up")
+
+        svc.startSleepTimer(minutes: 45)
+        XCTAssertEqual(cards.endedIds, ["orphan", "card-1"], "a restart ends the last card")
+        XCTAssertEqual(cards.up, ["card-2"])
+
+        cards.up.append("stray")   // one the list shows that this run never made
+        svc.cancelTimer()
+        XCTAssertEqual(Set(cards.endedIds), ["orphan", "card-1", "card-2", "stray"])
+        XCTAssertEqual(cards.up, [])
+        XCTAssertNil(svc.cardId)
+    }
+
+    /// Value: protects=the terminal stop ends the card; fails_when=fireTerminalStop stops
+    /// clearing the timer; why_new=the stop at the timer's end had no card check;
+    /// seam=SleepTimerService.cards; no_claim=the end reaching ActivityKit before the app is
+    /// suspended (the `card end reached the system` log line)
+    func testTheTerminalStopEndsTheCard() {
+        let cards = FakeSleepTimerCards()
+        let svc = SleepTimerService().onFakeCards(cards)
+        svc.startSleepTimer(minutes: 0)
+        Thread.sleep(forTimeInterval: 0.01)
+        svc.reconcileIfExpired()
+        XCTAssertEqual(cards.endedIds, ["card-1"])
+        XCTAssertEqual(cards.up, [])
+    }
+}
+
+/// A card whose app may sleep through the timer's end is handed to the system to go at that end.
+/// On 2026-12-01 the AirPods went at 02:59 with a timer due at 03:28; the app slept, and its card
+/// stayed until 07:15, when a tick found the deadline 13646 s gone.
+@MainActor
+final class SleepTimerCardHandOffTests: XCTestCase {
+    /// Value: protects=the rule's four answers; fails_when=a playing or foreground app hands its
+    /// card off, a silent background one keeps it, or the foreground stops putting one up;
+    /// why_new=the 2026-12-01 card; seam=SleepTimerCardRule.step; no_claim=ActivityKit honouring
+    /// the removal date (TESTING.md §AE)
+    func testTheRule() {
+        typealias R = SleepTimerCardRule
+        // timerRunning, cardUp, leftovers, playing, appActive → step
+        let cases: [(Bool, Bool, Bool, Bool, Bool, R.Step)] = [
+            (true, true, false, false, false, .handOff),     // silent in the background: may sleep
+            (true, true, false, true, false, .keep),         // playing: awake, stops on time
+            (true, false, false, false, false, .keep),       // nothing to hand off
+            (true, true, false, false, true, .keep),         // foreground: the app is awake
+            (true, false, true, false, true, .putUp),        // foreground, card handed off
+            (true, false, false, true, true, .putUp),        // foreground, started from the lock screen
+            (false, false, true, false, true, .clearLeftovers),
+            (false, false, true, false, false, .keep),       // background: wait for the foreground
+            (false, false, false, false, true, .keep),
+        ]
+        for (running, up, left, playing, active, step) in cases {
+            XCTAssertEqual(R.step(timerRunning: running, cardUp: up, leftovers: left, playing: playing,
+                                  appActive: active), step,
+                           "running \(running) up \(up) leftovers \(left) playing \(playing) active \(active)")
+        }
+    }
+
+    /// Value: protects=the sound stopping in the background hands the card off, to go at the
+    /// timer's own end, with no "+15m"; the foreground then puts up a fresh one and ends the old
+    /// at once; fails_when=handOffCard ends with no removal date or the wrong one, keeps the card
+    /// as updatable, or the foreground leaves two cards; why_new=the 2026-12-01 card;
+    /// seam=SleepTimerService.cards, nextTurn, isAppActiveFn; no_claim=ActivityKit itself
+    func testTheSoundStoppingInTheBackgroundHandsTheCardOff() throws {
+        let cards = FakeSleepTimerCards()
+        let svc = SleepTimerService().onFakeCards(cards)
+        var later: [() -> Void] = []
+        svc.nextTurn = { later.append($0) }
+        svc.isAppActiveFn = { false }
+        svc.isPlayingFn = { false }
+        svc.startSleepTimer(minutes: 30)
+        let deadline = try XCTUnwrap(svc.sleepTimerEnd)
+
+        svc.soundStopped()
+        XCTAssertEqual(cards.endedIds, [], "nothing before the main-queue turn")
+        later.forEach { $0() }
+        XCTAssertEqual(cards.endedIds, ["card-1"])
+        XCTAssertEqual(cards.ended.first?.removeAt, deadline, "removed at the timer's own end")
+        XCTAssertEqual(cards.ended.first?.state.isHandedOff, true, "and drawn without +15m")
+        XCTAssertNil(svc.cardId, "an ended card can't be updated")
+        XCTAssertGreaterThan(svc.timerRemaining, 0, "the timer itself runs on")
+
+        // The fake drops ended cards from the list; ActivityKit may still list one it shows.
+        cards.up.append("card-1")
+        svc.reviewCard(appActive: true)
+        XCTAssertEqual(cards.ended.last?.id, "card-1")
+        XCTAssertNil(cards.ended.last?.removeAt, "the handed-off card goes at once")
+        XCTAssertEqual(cards.up, ["card-2"], "one fresh card the app can update")
+        XCTAssertEqual(svc.cardId, "card-2")
+        svc.cancelTimer()
+    }
+
+    /// Value: protects=no hand-off while the sound plays, in the foreground, or when a stop
+    /// clears the timer right after the sound goes (Stop audio, the terminal stop);
+    /// fails_when=soundStopped looks before the stop has cleared the timer, or ignores the
+    /// foreground; why_new=a hand-off before a stop would leave the card up to its old end;
+    /// seam=SleepTimerService.nextTurn; no_claim=ActivityKit
+    func testNoHandOffWhilePlayingInTheForegroundOrWhenTheTimerIsCleared() {
+        for (playing, active, thenStop) in [(true, false, false), (false, true, false), (false, false, true)] {
+            let cards = FakeSleepTimerCards()
+            let svc = SleepTimerService().onFakeCards(cards)
+            var later: [() -> Void] = []
+            svc.nextTurn = { later.append($0) }
+            svc.isAppActiveFn = { active }
+            svc.isPlayingFn = { playing }
+            svc.startSleepTimer(minutes: 30)
+            svc.soundStopped()
+            if thenStop { svc.cancelTimer() }
+            later.forEach { $0() }
+            let label = "playing \(playing) active \(active) stop \(thenStop)"
+            XCTAssertFalse(cards.ended.contains { $0.removeAt != nil }, label)
+            if thenStop {
+                XCTAssertEqual(cards.endedIds, ["card-1"], label)
+            } else {
+                XCTAssertEqual(svc.cardId, "card-1", label)
+                svc.cancelTimer()
+            }
+        }
+    }
+
+    /// Value: protects=a timer started with the app in the background (iOS refuses a card then)
+    /// gets one in the foreground; fails_when=the foreground review stops putting one up;
+    /// why_new=the log's four "Target is not foreground" timers had no card all night;
+    /// seam=FakeSleepTimerCards.refuses; no_claim=ActivityKit
+    func testATimerStartedInTheBackgroundGetsACardInTheForeground() {
+        let cards = FakeSleepTimerCards()
+        let svc = SleepTimerService().onFakeCards(cards)
+        cards.refuses = true
+        svc.startSleepTimer(minutes: 120)
+        XCTAssertNil(svc.cardId)
+        svc.reviewCard(appActive: false)
+        XCTAssertEqual(cards.up, [], "iOS won't take one in the background; nothing to try")
+        cards.refuses = false
+        svc.reviewCard(appActive: true)
+        XCTAssertEqual(svc.cardId, "card-1")
+        svc.cancelTimer()
+    }
+
+    /// Value: protects=a stray card with no timer running is ended in the foreground, not the
+    /// background; fails_when=the review ends cards it just ended, or none; why_new=a second
+    /// chance for an end that never landed; seam=SleepTimerService.cards; no_claim=ActivityKit
+    func testAStrayCardIsEndedInTheForeground() {
+        let cards = FakeSleepTimerCards(up: ["stray"])
+        let svc = SleepTimerService().onFakeCards(cards)
+        svc.reviewCard(appActive: false)
+        XCTAssertEqual(cards.endedIds, [])
+        svc.reviewCard(appActive: true)
+        XCTAssertEqual(cards.endedIds, ["stray"])
+        cards.up.append("stray")   // still listed a moment later: not ended twice
+        svc.reviewCard(appActive: true)
+        XCTAssertEqual(cards.endedIds, ["stray"])
+    }
+}
+
+/// What the card reads. Drawn after its end it used to show the length the timer started with.
+@MainActor
+final class SleepTimerCardFaceTests: XCTestCase {
+    private let now = Date(timeIntervalSinceReferenceDate: 817_960_530)
+
+    private func state(endsIn seconds: TimeInterval?, remaining: TimeInterval = 7200, episode: Bool = false,
+                       tail: Bool = false) -> SleepTimerAttributes.ContentState {
+        .init(timerRemaining: remaining, endDate: seconds.map { now.addingTimeInterval($0) },
+              isEndOfEpisode: episode, isInTail: tail)
+    }
+
+    /// Value: protects=a card drawn after its end reads "Timer ended" at 0:00 with no "+15m";
+    /// fails_when=the face counts to an end that has passed, or the widget falls back to
+    /// `timerRemaining` again; why_new=the fallback showed "2:00:00" on a card nobody ended;
+    /// seam=SleepTimerCardFace; no_claim=when iOS redraws a card (TESTING.md §AE)
+    func testPastItsEndTheCardSaysTheTimerEnded() {
+        for (endsIn, stale) in [(-1.0, false), (-13_646, false), (0, false), (600, true), (nil, false)] as [(Double?, Bool)] {
+            let face = SleepTimerCardFace(state(endsIn: endsIn), isStale: stale, now: now)
+            XCTAssertNil(face.countsDownTo, "ends in \(String(describing: endsIn)), stale \(stale)")
+            XCTAssertEqual(face.subtitle, SleepTimerCardFace.endedSubtitle)
+            XCTAssertFalse(face.offersBump)
+        }
+    }
+
+    /// Value: protects=a running card still counts down, with the words and "+15m" it had;
+    /// fails_when=the ended rule swallows a live card; why_new=pairs the test above;
+    /// seam=SleepTimerCardFace; no_claim=the widget's layout
+    func testARunningCardCountsDown() {
+        let timed = SleepTimerCardFace(state(endsIn: 600), isStale: false, now: now)
+        XCTAssertEqual(timed.countsDownTo, now.addingTimeInterval(600))
+        XCTAssertEqual(timed.subtitle, "Audio fades out, then stops")
+        XCTAssertTrue(timed.offersBump)
+
+        let episode = SleepTimerCardFace(state(endsIn: 600, episode: true), isStale: false, now: now)
+        XCTAssertEqual(episode.subtitle, "Stops when the episode ends")
+        XCTAssertFalse(episode.offersBump)
+
+        let tail = SleepTimerCardFace(state(endsIn: 3600, tail: true), isStale: false, now: now)
+        XCTAssertEqual(tail.subtitle, "Winding down — ambient only")
+        XCTAssertFalse(tail.offersBump)
+
+        var handed = state(endsIn: 600)
+        handed.isHandedOff = true
+        let handedFace = SleepTimerCardFace(handed, isStale: false, now: now)
+        XCTAssertEqual(handedFace.countsDownTo, now.addingTimeInterval(600), "still counts down")
+        XCTAssertFalse(handedFace.offersBump, "but can't show a later end, so no +15m")
+    }
+
+    /// Value: protects=a card put up by an older build (no `isHandedOff` key) still decodes;
+    /// fails_when=the manual decoder stops treating the key as optional; why_new=the new key;
+    /// seam=ContentState.init(from:); no_claim=the widget binary's own decode
+    func testAnOlderCardStillDecodes() throws {
+        let json = #"{"timerRemaining":7200,"endDate":0,"isEndOfEpisode":false,"isInTail":true}"#
+        let state = try JSONDecoder().decode(SleepTimerAttributes.ContentState.self, from: Data(json.utf8))
+        XCTAssertFalse(state.isHandedOff)
+        XCTAssertTrue(state.isInTail)
+    }
+}
+#endif
+
 /// UNUserNotificationCenter's stand-in: what a session leaves pending, by identifier.
 final class FakePomodoroNotifications: PomodoroNotifying {
     var pending: [String: UNNotificationRequest] = [:]

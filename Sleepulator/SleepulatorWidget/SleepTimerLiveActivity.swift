@@ -33,7 +33,7 @@ struct SleepTimerLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: SleepTimerAttributes.self) { context in
             // Lock screen / banner presentation.
-            SleepTimerLockScreenView(state: context.state)
+            SleepTimerLockScreenView(state: context.state, isStale: context.isStale)
                 .activityBackgroundTint(Color.black.opacity(0.55))
                 .activitySystemActionForegroundColor(arferGold)
         } dynamicIsland: { context in
@@ -45,14 +45,14 @@ struct SleepTimerLiveActivity: Widget {
                         .foregroundStyle(arferGold)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    SleepCountdown(state: context.state)
+                    SleepCountdown(state: context.state, isStale: context.isStale)
                         .font(.title3.monospacedDigit().weight(.semibold))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     if #available(iOS 17.0, *) {
-                        TimerControlButtons(state: context.state)
+                        TimerControlButtons(state: context.state, isStale: context.isStale)
                     } else {
                         Text("Audio fades out, then stops")
                             .font(.caption2)
@@ -63,7 +63,7 @@ struct SleepTimerLiveActivity: Widget {
                 Image(systemName: "moon.zzz.fill")
                     .foregroundStyle(arferGold)
             } compactTrailing: {
-                SleepCountdown(state: context.state)
+                SleepCountdown(state: context.state, isStale: context.isStale)
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.white)
                     .frame(maxWidth: 56)
@@ -78,8 +78,10 @@ struct SleepTimerLiveActivity: Widget {
 
 private struct SleepTimerLockScreenView: View {
     let state: SleepTimerAttributes.ContentState
+    let isStale: Bool
 
     var body: some View {
+        let face = SleepTimerCardFace(state, isStale: isStale, now: Date())
         VStack(spacing: 12) {
             HStack(spacing: 14) {
                 Image(systemName: "moon.zzz.fill")
@@ -89,25 +91,20 @@ private struct SleepTimerLockScreenView: View {
                     Text("Sleep timer")
                         .font(.headline)
                         .foregroundStyle(.white)
-                    Text(subtitle)
+                    Text(face.subtitle)
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.7))
                 }
                 Spacer()
-                SleepCountdown(state: state)
+                SleepCountdown(state: state, isStale: isStale)
                     .font(.system(.title, design: .rounded).monospacedDigit().weight(.semibold))
                     .foregroundStyle(.white)
             }
             if #available(iOS 17.0, *) {
-                TimerControlButtons(state: state)
+                TimerControlButtons(state: state, isStale: isStale)
             }
         }
         .padding()
-    }
-
-    private var subtitle: String {
-        if state.isInTail { return "Winding down — ambient only" }
-        return state.isEndOfEpisode ? "Stops when the episode ends" : "Audio fades out, then stops"
     }
 }
 
@@ -115,14 +112,17 @@ private struct SleepTimerLockScreenView: View {
 /// timer can be extended or stopped from the lock screen without opening the app.
 /// "+15m" is hidden for the end-of-episode timer (you can't extend an episode) AND during the
 /// ambient tail (bumping would snap the already-faded bed back toward full volume — a wake-up;
-/// the service also drops the intent as a backstop, see SleepTimerService.bumpTimer()).
+/// the service also drops the intent as a backstop, see SleepTimerService.bumpTimer()), and on a
+/// card whose timer is over (`SleepTimerCardFace`). "Stop audio" stays: on a card the app couldn't
+/// end, it wakes the app, which ends every card.
 @available(iOS 17.0, *)
 private struct TimerControlButtons: View {
     let state: SleepTimerAttributes.ContentState
+    let isStale: Bool
 
     var body: some View {
         HStack(spacing: 10) {
-            if !state.isEndOfEpisode && !state.isInTail {
+            if SleepTimerCardFace(state, isStale: isStale, now: Date()).offersBump {
                 Button(intent: BumpSleepTimerIntent()) {
                     Label("15 min", systemImage: "plus")
                         .font(.caption.weight(.semibold))
@@ -144,27 +144,21 @@ private struct TimerControlButtons: View {
 }
 
 /// Live, self-updating countdown driven off `endDate` so the system ticks it down
-/// without the app pushing a per-second update. Falls back to the static remaining
-/// value when `endDate` is absent (e.g. the final end state).
+/// without the app pushing a per-second update. Once the timer is over it reads 0:00
+/// (`SleepTimerCardFace`), never the length it started with.
 private struct SleepCountdown: View {
     let state: SleepTimerAttributes.ContentState
+    let isStale: Bool
 
     var body: some View {
-        if let end = state.endDate, end > Date() {
-            Text(timerInterval: Date()...end, countsDown: true, showsHours: true)
+        let now = Date()
+        if let end = SleepTimerCardFace(state, isStale: isStale, now: now).countsDownTo {
+            // `end > now` by the face's rule, so the range can't be backwards.
+            Text(timerInterval: now...end, countsDown: true, showsHours: true)
                 .multilineTextAlignment(.trailing)
                 .monospacedDigit()
         } else {
-            Text(formatRemaining(state.timerRemaining))
+            Text("0:00")
         }
     }
-}
-
-private func formatRemaining(_ seconds: TimeInterval) -> String {
-    let total = max(0, Int(seconds))
-    let h = total / 3600
-    let m = (total % 3600) / 60
-    let s = total % 60
-    if h > 0 { return String(format: "%d:%02d:%02d", h, m, s) }
-    return String(format: "%d:%02d", m, s)
 }

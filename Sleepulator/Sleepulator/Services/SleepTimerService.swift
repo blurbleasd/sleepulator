@@ -89,6 +89,42 @@ enum UntimedNight {
     }
 }
 
+/// What the sleep timer's lock-screen card needs at a moment the app looks: the foreground, the
+/// background, or the sound stopping. Pure, so the rules are unit-tested.
+///
+/// Only a running app can end a card, and a silent app in the background is suspended within
+/// seconds. On 2026-12-01 the AirPods went at 02:59 with a timer due at 03:28; the app slept from
+/// then, and its card stayed on the lock screen until 07:15, when the app next ran. So a card
+/// whose app may sleep through the timer's end is handed to the system: ended, to be removed at
+/// that end (`ActivityUIDismissalPolicy.after`). Ended, it can't change any more: no "+15m", and
+/// no tail line if the sound comes back and runs into one. Back in the foreground with the timer
+/// still running, a fresh card goes up (which also gives one to a timer started from the lock
+/// screen, where iOS refuses a new card).
+enum SleepTimerCardRule {
+    enum Step: Equatable {
+        case keep
+        /// Put up a fresh card, ending any other first.
+        case putUp
+        /// End this run's card, to be removed at the timer's end.
+        case handOff
+        /// No timer runs, yet cards are listed: end them.
+        case clearLeftovers
+    }
+
+    /// - Parameters:
+    ///   - timerRunning: a timer runs and hasn't stopped yet.
+    ///   - cardUp: this run holds a card it can still update.
+    ///   - leftovers: the system lists a card that isn't this run's and that it hasn't ended.
+    ///   - playing: any sound plays (a playing app isn't suspended, and its timer stops on time).
+    ///   - appActive: the app is in the foreground, where iOS lets it put up a card.
+    static func step(timerRunning: Bool, cardUp: Bool, leftovers: Bool, playing: Bool,
+                     appActive: Bool) -> Step {
+        guard timerRunning else { return appActive && leftovers ? .clearLeftovers : .keep }
+        if appActive { return cardUp ? .keep : .putUp }
+        return cardUp && !playing ? .handOff : .keep
+    }
+}
+
 /// Terminal-stop guarantee, layered (know the boundary before "fixing" any one layer):
 /// 1. GCD wall-clock timer (1 Hz) — primary, but iOS may curtail it when backgrounded.
 /// 2. `backgroundTick()` — driven ~20×/s off the limiter RMS tap / AVPlayer observer; as long
@@ -200,9 +236,23 @@ final class SleepTimerService: ObservableObject {
 
     
     #if canImport(ActivityKit)
-    private var currentActivity: Activity<SleepTimerAttributes>?
+    /// The lock-screen cards (Live Activities). Injected so a test can see which cards a start or
+    /// a stop ends.
+    var cards: SleepTimerCardHosting = LiveSleepTimerCards()
+    /// This run's card while it can still be updated. Nil when none went up (Live Activities off,
+    /// or a timer started with the app in the background: "Target is not foreground").
+    private(set) var cardId: String?
+    /// Cards this run has already ended, so a second look in the same moment (the list is only
+    /// updated once ActivityKit has the end) doesn't end them again.
+    private var cardsEnded: Set<String> = []
     #endif
-    
+    /// Whether any sound plays now (the owner's state). Read when the card is looked at.
+    var isPlayingFn: () -> Bool = { false }
+    /// Whether the app is in the foreground now. Injectable for tests.
+    var isAppActiveFn: () -> Bool = { UIApplication.shared.applicationState == .active }
+    /// Runs a block on the next main-queue turn. Injectable, so a test runs it when it chooses.
+    var nextTurn: (@escaping () -> Void) -> Void = { DispatchQueue.main.async(execute: $0) }
+
     var stopAllFn: (() -> Void)?
     /// The terminal stop, reported before `stopAllFn`: whether it ended on the episode's own clock
     /// (a stop-after-episode timer that handed off to the tail or the wall clock ends as a
@@ -499,48 +549,188 @@ final class SleepTimerService: ObservableObject {
 
     }
     
-    // MARK: - Live Activity
+    // MARK: - Live Activity (the lock-screen card)
+    // The card outlives the process that put it up: a force-quit, a crash or an install over the
+    // app leaves it on the lock screen, where iOS keeps it for up to 8 hours and then up to 4 more.
+    // Ending only this run's handle (the old code) left such a card counting a timer nobody runs;
+    // on 2026-12-01 a run that died at 23:10 left its 22:10 card up past its 00:10 end. So every
+    // end below ends every sleep-timer card the system lists, as the Pomodoro's does.
+
+    /// A new run owns no card: any listed is one an earlier run left up (no timer survives a
+    /// relaunch). Called once at launch, foreground or not: a launch in the background for the
+    /// card's own "+15m" or "Stop audio" is the likeliest moment to find one.
+    func endLeftoverCards() {
+        #if canImport(ActivityKit)
+        guard kind == .none, cardId == nil else { return }
+        endEveryCard(why: "left up by an earlier run")
+        #endif
+    }
+
+    /// A timer runs that hasn't stopped yet.
+    private var timerRunning: Bool { kind != .none && !didFire && sleepTimerEnd != nil }
+
+    /// Looks at the card (`SleepTimerCardRule`). The app calls it on the foreground and the
+    /// background; `soundStopped` calls it when the sound stops in the background.
+    func reviewCard(appActive: Bool) {
+        #if canImport(ActivityKit)
+        let leftovers = cards.listed().contains { $0 != cardId && !cardsEnded.contains($0) }
+        switch SleepTimerCardRule.step(timerRunning: timerRunning, cardUp: cardId != nil, leftovers: leftovers,
+                                       playing: isPlayingFn(), appActive: appActive) {
+        case .keep:
+            break
+        case .putUp:
+            endEveryCard(why: "a fresh card in the foreground")
+            startLiveActivity()
+        case .handOff:
+            handOffCard()
+        case .clearLeftovers:
+            endEveryCard(why: "no timer runs")
+        }
+        #endif
+    }
+
+    /// The sound stopped (the session's stop edge). With the app in the background it may now be
+    /// suspended through the timer's end. One main-queue turn first: a stop that clears the timer
+    /// (Stop audio, the terminal stop) clears it right after the sound goes, and the card then
+    /// just ends.
+    func soundStopped() {
+        nextTurn { [weak self] in
+            guard let self, !self.isAppActiveFn() else { return }
+            self.reviewCard(appActive: false)
+        }
+    }
+
+    #if canImport(ActivityKit)
+    /// Ends this run's card to be removed at the timer's end, so it goes on time even if the app
+    /// is asleep then. It keeps counting down meanwhile, without "+15m" (`isHandedOff`).
+    private func handOffCard() {
+        guard let id = cardId, let end = sleepTimerEnd else { return }
+        cardId = nil
+        var state = cardState()
+        state.isHandedOff = true
+        Log.timer.notice("card: handed to the system, removed at the timer's end in \(Int(end.timeIntervalSinceNow), privacy: .public)s")
+        cards.end([id], ActivityContent(state: state, staleDate: end), removeAt: end)
+    }
+    #endif
+
     private func startLiveActivity() {
         #if canImport(ActivityKit)
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        
-        let attributes = SleepTimerAttributes()
-        let contentState = SleepTimerAttributes.ContentState(timerRemaining: timerRemaining, endDate: sleepTimerEnd, isEndOfEpisode: kind == .endOfEpisode, isInTail: inTail)
-        let content = ActivityContent(state: contentState, staleDate: sleepTimerEnd)
-
-        do {
-            currentActivity = try Activity.request(attributes: attributes, content: content)
-        } catch {
-            Log.audio.error("Failed to start Live Activity: \(error.localizedDescription, privacy: .public)")
-        }
+        guard cards.enabled else { return }
+        // No cleanup of its own: every caller ended what was up first (cancelTimer), and a second
+        // end here, read before the first one lands, would end the same cards twice.
+        cardId = cards.request(ActivityContent(state: cardState(), staleDate: sleepTimerEnd))
+        if cardId != nil { Log.timer.notice("card: put up") }
         #endif
     }
 
     private func updateLiveActivity() {
         #if canImport(ActivityKit)
-        guard let activity = currentActivity else { return }
-        let contentState = SleepTimerAttributes.ContentState(timerRemaining: timerRemaining, endDate: sleepTimerEnd, isEndOfEpisode: kind == .endOfEpisode, isInTail: inTail)
-        let content = ActivityContent(state: contentState, staleDate: sleepTimerEnd)
-
-        Task {
-            await activity.update(content)
-        }
+        guard let id = cardId else { return }
+        cards.update(id, ActivityContent(state: cardState(), staleDate: sleepTimerEnd))
         #endif
     }
-    
+
     private func endLiveActivity() {
         #if canImport(ActivityKit)
-        guard let activity = currentActivity else { return }
-        let contentState = SleepTimerAttributes.ContentState(timerRemaining: 0, endDate: nil)
-        let content = ActivityContent(state: contentState, staleDate: nil)
-        
-        Task {
-            await activity.end(content, dismissalPolicy: .immediate)
-        }
-        currentActivity = nil
+        cardId = nil
+        endEveryCard(why: "timer cleared")
         #endif
     }
+
+    #if canImport(ActivityKit)
+    /// Ends every sleep-timer card the system lists that this run hasn't already ended: this
+    /// run's and any an earlier run left. The list is read now, before this returns: a card put up
+    /// right after this call (a restart) is never one it ends.
+    private func endEveryCard(why: String) {
+        let ids = cards.listed().filter { !cardsEnded.contains($0) }
+        guard !ids.isEmpty else { return }
+        cardsEnded.formUnion(ids)
+        Log.timer.notice("card: ending \(ids.count, privacy: .public) (\(why, privacy: .public))")
+        cards.end(ids, ActivityContent(state: .init(timerRemaining: 0, endDate: nil), staleDate: nil), removeAt: nil)
+    }
+
+    private func cardState() -> SleepTimerAttributes.ContentState {
+        .init(timerRemaining: timerRemaining, endDate: sleepTimerEnd, isEndOfEpisode: kind == .endOfEpisode,
+              isInTail: inTail)
+    }
+    #endif
 }
+
+#if canImport(ActivityKit)
+/// The sleep timer's lock-screen cards, named by id. ActivityKit can't put one up in XCTest, so
+/// this is injected, and a test can check which cards a start, a stop or a launch ends.
+protocol SleepTimerCardHosting {
+    var enabled: Bool { get }
+    /// Every sleep-timer card the system lists: this run's and any an earlier run left up.
+    func listed() -> [String]
+    /// Puts up a new card; its id, or nil when ActivityKit refuses (logged).
+    func request(_ content: ActivityContent<SleepTimerAttributes.ContentState>) -> String?
+    func update(_ id: String, _ content: ActivityContent<SleepTimerAttributes.ContentState>)
+    /// Ends exactly these: gone from the lock screen at once (`removeAt` nil), or left showing
+    /// `content` until `removeAt`. ActivityKit's end is async, so it finishes on a task of its own.
+    func end(_ ids: [String], _ content: ActivityContent<SleepTimerAttributes.ContentState>, removeAt: Date?)
+}
+
+/// The real ones: `Activity<SleepTimerAttributes>`.
+struct LiveSleepTimerCards: SleepTimerCardHosting {
+    var enabled: Bool { ActivityAuthorizationInfo().areActivitiesEnabled }
+
+    func listed() -> [String] { Activity<SleepTimerAttributes>.activities.map(\.id) }
+
+    func request(_ content: ActivityContent<SleepTimerAttributes.ContentState>) -> String? {
+        do {
+            return try Activity.request(attributes: SleepTimerAttributes(), content: content).id
+        } catch {
+            Log.audio.error("Failed to start Live Activity: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+    }
+
+    func update(_ id: String, _ content: ActivityContent<SleepTimerAttributes.ContentState>) {
+        guard let card = Activity<SleepTimerAttributes>.activities.first(where: { $0.id == id }) else { return }
+        Task { await card.update(content) }
+    }
+
+    func end(_ ids: [String], _ content: ActivityContent<SleepTimerAttributes.ContentState>, removeAt: Date?) {
+        // Resolved here, not in the task: a card requested after this call is never one it ends.
+        let ending = Activity<SleepTimerAttributes>.activities.filter { ids.contains($0.id) }
+        guard !ending.isEmpty else { return }
+        let states = ending.map { "\($0.activityState)" }.joined(separator: ",")
+        let policy: ActivityUIDismissalPolicy = removeAt.map { .after($0) } ?? .immediate
+        // The terminal stop silences everything just before this, and a silent app in the
+        // background is suspended within seconds. Hold it awake until ActivityKit has the end,
+        // so the end can't be left waiting in a suspended process with the card still up.
+        let hold = BackgroundHold("sleep-timer-card-end")
+        Task {
+            for card in ending { await card.end(content, dismissalPolicy: policy) }
+            // The line that says the end got out. A `card: ending` line with no `reached` line
+            // after it means the process stopped before ActivityKit had it.
+            Log.timer.notice("card end reached the system: \(ending.count, privacy: .public) [\(states, privacy: .public)]")
+            hold.release()
+        }
+    }
+}
+
+/// Keeps the app from being suspended until `release()`, or until iOS's own allowance (about 30 s)
+/// runs out.
+final class BackgroundHold {
+    private var id: UIBackgroundTaskIdentifier = .invalid
+
+    init(_ name: String) {
+        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in self?.release() }
+    }
+
+    func release() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
+    }
+
+    // Explicitly nonisolated: the implicit MainActor-isolated deinit aborts on iOS 18.4–26.3
+    // runtimes (CLAUDE.md, "Isolated deinits"). Only releases stored properties.
+    nonisolated deinit {}
+}
+#endif
 
 // MARK: - Pomodoro (focus mode timer)
 
