@@ -1364,6 +1364,43 @@ build installed over the last one. The phone's build must also hold the timer-ca
 
 ---
 
+### AE. The timer's card leaves the lock screen when the timer ends (added 2026-12-03, unit-tested only)
+The sleep timer's card (the Live Activity with "+15m" and "Stop audio") stayed on the lock screen
+after its timer: on 2026-12-01 it stayed from the 03:28 end to 07:15, because the app was asleep
+(the AirPods had gone at 02:59), and a card from a run that died at 23:10 was never ended. Now
+the app ends every timer card, at launch too. When the sound stops with the phone locked, it
+hands the card to iOS to remove at the timer's end. Past its end, a card reads 0:00 "Timer ended".
+(§AD is Tonight step 1's, on its own branch.)
+The hand-off's cost is that after a pause with the phone locked, the card keeps counting but
+offers no "+15m" until you next open the app. Kept by decision on 2026-12-03, in the person's
+words: "keep b05e793".
+On the phone since 2026-12-03 08:42 EST: a Debug build of `28fe7d8`, a local merge of this branch
+(`8efb5e6`) with Tonight step 1 (`2f51d0d`, the same code as `afe1bc9`).
+
+Setup: a Debug build installed and opened from the home screen, not run from Xcode (the debugger
+keeps the app awake, which hides this bug). A mix only, no podcast (so no ambient tail). The
+timer: 5 minutes. Afterwards, Settings ▸ Backup & support ▸ Export the playback log for the lines.
+1. **To the end, locked.** Start the mix with the 5 min timer in the app and lock the phone.
+   ✅ The card counts down. At 0:00 the sound fades out and stops. Wake the lock screen a minute
+   later: ✅ no "Sleep timer" card. Log: `terminal stop: duration timer fade complete`, then
+   `card: ending 1 (timer cleared)` and `card end reached the system: 1 [active]`.
+2. **Asleep through the end (the 2026-12-01 case).** Start again with the 5 min timer and lock.
+   At about 2 minutes, pause on the lock screen (or take the AirPods out). ✅ The card stays and
+   keeps counting, now without "+15m". Leave the phone locked past the 5 minutes, then wake the
+   lock screen: ✅ the card is gone, without opening the app. Log:
+   `card: handed to the system, removed at the timer's end in …s`. Then press Play on the lock
+   screen: ✅ the sound stops at once (`terminal stop: duration timer found …s past its deadline`).
+3. **Back in the app before the end.** As step 2, but open the app at about 3 minutes. ✅ One
+   card on the lock screen again, with "+15m". Tap Stop in the app: ✅ the card goes.
+4. **A card left by a force-quit.** Start the 5 min timer, lock, see the card. Unlock and
+   force-quit the app (swipe it away): ✅ the card stays (iOS keeps it). Wait past the 5 minutes
+   and wake the lock screen: ✅ the card reads 0:00 "Timer ended", with no "+15m" (not "5:00").
+   Open the app: ✅ the card goes. Log: `card: ending 1 (left up by an earlier run)`.
+   Once more, tapping "Stop audio" on the old card instead of opening the app: ✅ the card goes.
+5. **The usual night**, when convenient: a podcast, the bed, the ring's timer and your tail.
+   ✅ At the timer's end the card switches to "Winding down — ambient only" and counts the tail
+   (as designed, §3C.4); at the tail's end it goes. In the morning: ✅ no card.
+
 ## Quick release checklist
 
 - [ ] ⌘U unit tests pass
