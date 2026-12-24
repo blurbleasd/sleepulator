@@ -5091,8 +5091,9 @@ final class PodcastLoadHoldTests: XCTestCase {
         e.togglePodcast()                                         // earbuds out
         let paused = await waitUntil { !e.isPodPlaying }
         XCTAssertTrue(paused)
-        e.sleepTimer.startSleepTimer(minutes: 0)                  // the night's deadline: passed
-        try? await Task.sleep(nanoseconds: 20_000_000)
+        // The night's deadline: passed. No await before the Play: a tick in between would end the
+        // timer first, and there'd be no overdue one left to press Play over.
+        e.sleepTimer.startSleepTimer(minutes: 0)
         e.togglePodcast()                                         // one Play
         // A tick landing before the playing state does: it must find nothing to stop.
         e.sleepTimer.handleTick(at: Date().addingTimeInterval(60))
@@ -5157,8 +5158,8 @@ final class PodcastLoadHoldTests: XCTestCase {
             defer { e.stopAll() }
             e.sleepTimer.now = { twoAM }
             if stalled { e.isPodPlaying = true } else { e.noiseOn = true }
+            // No await from here to the Play: a tick in between stops the sound first (CI, 12-24).
             e.sleepTimer.startSleepTimer(minutes: 0)
-            try? await Task.sleep(nanoseconds: 20_000_000)
             e.loadPodcast(fileURL.absoluteString, id: "edge-\(UUID().uuidString)", resume: false)
             e.resumePodcast()                                     // Play, the load still in flight
             XCTAssertEqual(e.sleepTimer.timerRemaining, 15 * 60, accuracy: 3, "stalled: \(stalled)")
