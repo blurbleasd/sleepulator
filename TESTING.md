@@ -1422,7 +1422,11 @@ podcast and a sound playing. Set 5 min timers from the timer sheet (that sets th
 5. **A stop isn't an end.** Tap Stop audio on the card, then Play: ✅ the ring's length.
 6. **A call past the end.** Pass the deadline during a call, then hang up: ✅ silence. Play: ✅ 15 minutes.
 7. **Morning.** After 05:00, Play: ✅ the ring's length.
-8. Note how long the lock screen keeps the app's play controls after a stop, and whether a stop, an
+8. **While the sounds ease out.** With a tail set, after the podcast stops, press Play on the lock
+   screen: ✅ the podcast at full level, fading and stopping 15 minutes later. Not on `ddb60e7`.
+9. **A new length while paused.** Pause with a timer running, pick another length on the Ends page,
+   Play: ✅ the new length counts down. Not on `ddb60e7`.
+10. Note how long the lock screen keeps the app's play controls after a stop, and whether a stop, an
    hour and then Play still gives 15 (iOS may have ended the app).
 
 ## Quick release checklist

@@ -225,6 +225,10 @@ code a rule protects. If the two disagree, this file wins.
     starts the new timer at the press, since no session edge follows. Sound that comes back by itself
     never calls it: an interruption's end and a media-services reset reconcile the timer instead and
     stay silent.
+  - A podcast start goes through `readyForPodcastPlay()`, which also ends the ambient tail and times
+    the Play by the same rule: cancelling the tail alone left the sound on all night.
+  - The Ends page's Play ends a countdown a pause left running first (`SessionStart`), so the length
+    just picked wins.
 - **All night gets a night too.** Untimed, `nightProgress` runs on the clock (`UntimedNight`:
   0 → 1 over 45 min from the session's start; a pause under 30 min keeps it, a longer one ends it;
   a switch to Focus ends it). Visual only: the audio fade never reads it. Views that darken with it

@@ -26,10 +26,13 @@ enum SessionStart {
     /// The timer page's Play: the mix, then its countdown, so a sleep timer never runs over
     /// silence. The page has already set the ring to `minutes` (or All night when nil), so the
     /// engine's session-start rule times the night as the mix begins; the timer is started here
-    /// only if that didn't (no churn). All night starts no timer.
+    /// only if that didn't (no churn). All night starts no timer. A countdown left running by a
+    /// pause is ended first: the session-start rule keeps a running one, so the length just picked
+    /// was ignored and the old deadline stopped the sound.
     static func resolve(audio: AudioEngine, timedFor minutes: Int?) -> () -> Void {
         let begin = resolve(audio: audio)
         return {
+            if minutes != nil, audio.sleepTimer.timerRemaining > 0 { audio.sleepTimer.cancelTimer() }
             begin()
             if let minutes, audio.sleepTimer.timerRemaining <= 0 { audio.sleepTimer.startSleepTimer(minutes: minutes) }
         }

@@ -3066,6 +3066,26 @@ final class FifteenMoreMinutesTests: XCTestCase {
         XCTAssertEqual(words(), "45 min")
     }
 
+    /// The Ends page's Play over a paused session whose countdown still runs: the pick wins.
+    /// Value: protects=a picked length replaces the paused timer, longer or shorter; fails_when=the
+    /// session-start rule keeps the old countdown; why_new=no test ran SessionStart; seam=none
+    func testALengthPickedWhilePausedReplacesTheRunningTimer() {
+        let d = UserDefaults.standard, key = SessionStart.firstSessionKey, was = d.object(forKey: key)
+        defer { d.set(was, forKey: key) }
+        for picked in [60, 20] {
+            let e = engine(ring: Double(picked))
+            clock = at(22)
+            e.noiseOn = true
+            e.sleepTimer.startSleepTimer(minutes: 40)
+            e.toggleMasterTransport()                             // paused, the countdown running
+            XCTAssertGreaterThan(e.sleepTimer.timerRemaining, 0)
+            e.sleepTimer.forgetRunOut()                           // the page's commit
+            SessionStart.resolve(audio: e, timedFor: picked)()
+            XCTAssertTrue(e.isAnythingPlaying)
+            XCTAssertEqual(e.sleepTimer.timerRemaining, Double(picked) * 60, accuracy: 3)
+        }
+    }
+
     /// The media server restarting is nobody's Play: past the deadline it stays silent.
     /// Value: protects=no sound by itself after the timer; fails_when=the reset resumes before the
     /// overdue timer is reconciled; why_new=the interruption test doesn't reach the reset; seam=none
@@ -5072,6 +5092,47 @@ final class PodcastLoadHoldTests: XCTestCase {
         XCTAssertEqual(e.sleepTimer.timerRemaining, 15 * 60, accuracy: 3)
         await settle()
         XCTAssertTrue(e.isPodPlaying, "the old timer stopped the Play")
+    }
+
+    /// A Play while the sounds ease out: the podcast is heard again, and timed.
+    /// Value: protects=no untimed night after a Play in the ambient tail; fails_when=the tail is only
+    /// cancelled, or a path starts the podcast under its fade; why_new=nothing tested the Play after
+    /// the cancel; seam=none; no_claim=the sound itself on a phone (TESTING §AG)
+    func testAPlayWhileTheSoundsEaseOutIsTimed() async {
+        for (hour, minutes) in [(2, 15.0), (13, 45.0)] {              // night: 15 more; day: the ring's
+            for paused in [false, true] {
+                let e = sleepEngine(nightMinutes: 45)
+                defer { e.stopAll() }
+                let clock = Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: Date())!
+                e.sleepTimer.now = { clock }
+                e.sleepTimer.ambientTailFn = { 15 * 60 }
+                e.noiseOn = true
+                e.loadPodcast(fileURL.absoluteString, id: "tail-\(UUID().uuidString)", resume: false)
+                let up = await waitUntil { e.isPodPlaying }
+                XCTAssertTrue(up)
+                e.sleepTimer.startSleepTimer(minutes: 0)
+                e.sleepTimer.handleTick(at: Date().addingTimeInterval(1))
+                XCTAssertTrue(e.sleepTimer.inTail)
+                let quiet = await waitUntil { !e.isPodPlaying }
+                XCTAssertTrue(quiet)
+                let night = e.sleepTimer.nightProgress
+                let what = "hour \(hour), paused \(paused)"
+                if paused {
+                    e.pauseAll()
+                    let mix = SavedMix(id: "t", name: "t", noiseOn: true, noiseVolume: 0.2, noiseType: e.noiseType.rawValue,
+                                       binauralOn: false, binVolume: 0.2, binauralPreset: e.binauralPreset, podVolume: 0.2,
+                                       podcastUrl: fileURL.absoluteString, podcastId: "tail-again")
+                    e.resumeMix(mix)                                  // Home's Play
+                } else {
+                    e.togglePodcast()                                 // the lock screen's way in
+                }
+                XCTAssertFalse(e.sleepTimer.inTail, what)
+                XCTAssertEqual(e.sleepTimer.timerRemaining, minutes * 60, accuracy: 3, what)
+                XCTAssertGreaterThanOrEqual(e.sleepTimer.nightProgress, night - 0.01, "the night brightened: \(what)")
+                let again = await waitUntil { e.isPodPlaying }
+                XCTAssertTrue(again, what)
+            }
+        }
     }
 
     /// A Play over switches that still read as playing (a bed an interruption paused, a stalled

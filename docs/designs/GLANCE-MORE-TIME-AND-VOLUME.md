@@ -107,8 +107,10 @@ screen or the earbuds, not the glance.
   Play. (The sound used to return for a moment, until the first tick stopped it.)
 - At rest, Home's line reads "15m" while that is what Play gives. The ring stays at its length.
 - Unchanged: Play on the lock screen or the earbuds resumes the podcast only, not a bed the timer
-  stopped, and does nothing on a night with no podcast loaded. Play during the ambient tail still
-  cancels the timer, and the sound then runs untimed.
+  stopped, and does nothing on a night with no podcast loaded.
+- Starting the podcast while the ambient tail eases out counts as a Play after the timer (added
+  later the same day): 15 minutes at full level, or the ring's length by day. It used to cancel the
+  timer and run untimed.
 - The usual fade is 10 minutes, so of the 15 the first 5 are at full level.
 
 ## How taps work

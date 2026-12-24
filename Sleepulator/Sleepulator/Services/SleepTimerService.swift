@@ -271,6 +271,17 @@ final class SleepTimerService: ObservableObject {
         return true
     }
 
+    /// A person started the podcast in the ambient tail: end the tail (the fade goes back to full)
+    /// and remember that the night's timer ran out, when the podcast stopped. True if it ended one:
+    /// the owner must then see that the Play gets a timer (`AudioEngine.readyForPodcastPlay`).
+    func endTailBeforePlay() -> Bool {
+        guard inTail, let end = sleepTimerEnd else { return false }
+        let ended = now().addingTimeInterval(end.timeIntervalSince(Date()) - tailDuration)
+        cancelTimer()
+        ranOutAt = ended   // after cancelTimer, which forgets it
+        return true
+    }
+
     /// The deadline of a duration timer that has passed unstopped, on the scenes' clock (which
     /// tests inject), or nil.
     private var overdueSince: Date? {
