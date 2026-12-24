@@ -141,7 +141,8 @@ final class AudioEngine: ObservableObject {
     private let genEngine = GenerativeAudioEngine()
     /// Read-only, for tests that check the media-services reset reaches the generative engine.
     var generativeEngineForTesting: GenerativeAudioEngine { genEngine }
-    private let podPlayer = PodcastPlayer()
+    /// Views go through the engine, never here. Internal so the tests can press the lock screen's Play.
+    let podPlayer = PodcastPlayer()
     /// Apple Music as a parallel, Focus-only source. DRM means it can't go through the generative
     /// mixer or the limiter tap — it plays alongside via MusicKit's system player with the session
     /// in `.mixWithOthers`. See APPLE-MUSIC-FOCUS-SPEC.md.
@@ -317,6 +318,8 @@ final class AudioEngine: ObservableObject {
     
     private var lastActiveSnapshot: (noise: Bool, bin: Bool, pod: Bool) = (false, false, false)
     private var isMasterPauseTransition = false
+    /// Something has played in this run of the app, so `currentBed` knows the last session's bed.
+    private var hasPlayedThisRun = false
     
     @Published var noiseOn = false { didSet { syncGenEngine(); if !isMasterPauseTransition { lastActiveSnapshot.noise = noiseOn }; noteSessionEdge(wasPlaying: oldValue || binauralOn || isPodPlaying) } }
     @Published var binauralOn = false { didSet { syncGenEngine(); if !isMasterPauseTransition { lastActiveSnapshot.bin = binauralOn }; noteSessionEdge(wasPlaying: noiseOn || oldValue || isPodPlaying) } }
@@ -338,6 +341,11 @@ final class AudioEngine: ObservableObject {
             return
         }
         guard !wasPlaying, isAnythingPlaying else { return }
+        // This session's bed from here on (a second switch adds itself): a bed paused in an earlier
+        // one must not come back on a podcast-only night.
+        hasPlayedThisRun = true
+        lastActiveSnapshot.noise = noiseOn
+        lastActiveSnapshot.bin = binauralOn
         beginSleepNight()
     }
 
@@ -374,6 +382,39 @@ final class AudioEngine: ObservableObject {
         guard sleepTimer.endTailBeforePlay() else { return }
         Log.timer.notice("podcast started during the ambient tail: the tail ends, this Play is timed")
         if isAnythingPlaying { beginSleepNight() }
+    }
+
+    /// The bed's switches while anything plays; at rest, the last session's as it was paused or
+    /// stopped (`pauseAll` and `stopAll` clear the switches, not this).
+    private var currentBed: (noise: Bool, bin: Bool) {
+        isAnythingPlaying ? (noiseOn, binauralOn) : (lastActiveSnapshot.noise, lastActiveSnapshot.bin)
+    }
+
+    /// Play on the lock screen or the earbuds, after the night's timer has run out: the bed comes
+    /// back with the podcast (docs/designs/GLANCE-MORE-TIME-AND-VOLUME.md). Those buttons belong to
+    /// the podcast player, so the person got the episode alone, and nothing on a night without one.
+    /// Only while a Play gets the 15 more minutes: by day the same press is someone wanting their
+    /// podcast, not the noise. Called before the player resumes; true if there's no episode for it
+    /// to resume (see `PodcastPlayer.onRemotePlay`).
+    private func remotePlay() -> Bool {
+        guard !focusMode, !isAnythingPlaying else { return false }
+        readyForPodcastPlay()   // an overdue timer, or a paused tail, ends first: then it has run out
+        guard sleepTimer.givesMoreMinutes else { return false }
+        let hasEpisode = podPlayer.hasPlayer || podPlayer.isLoadingItem
+        // iOS ended the silent app after the stop, and this is a new run of it: Last Night, as the
+        // widget and Siri start it.
+        if !hasPlayedThisRun, !hasEpisode, let last = lastMix {
+            Log.timer.notice("remote play after the timer, in a new run: Last Night resumes")
+            resumeMix(last)
+            return isAnythingPlaying || podPlayer.isLoadingItem
+        }
+        let bed = currentBed
+        guard bed.noise || bed.bin else { return false }
+        Log.timer.notice("remote play after the timer: the bed comes back too (noise=\(bed.noise, privacy: .public) beats=\(bed.bin, privacy: .public) episode=\(hasEpisode, privacy: .public))")
+        // The first switch is the session's edge: it starts the 15 minutes.
+        if bed.noise { noiseOn = true }
+        if bed.bin { binauralOn = true }
+        return !hasEpisode
     }
 
     /// A Sleep night begins: from rest, or by switching from Focus with the sound still playing
@@ -792,6 +833,7 @@ final class AudioEngine: ObservableObject {
         // through here too, but `handleInterruption` has already ended an overdue timer by then,
         // and the tail drops the podcast a call would bring back (`stopPodcastFn`).
         podPlayer.onResume = { [weak self] in self?.readyForPodcastPlay() }
+        podPlayer.onRemotePlay = { [weak self] in self?.remotePlay() ?? false }
 
         // Resume redirect — the fix for "the shown track isn't the one playing." With the
         // sleep-aware hold, an episode that finishes mid-timer advances the QUEUE (head = next,
@@ -1237,6 +1279,12 @@ final class AudioEngine: ObservableObject {
     }
     
     func saveLastMix() {
+        // Nothing has played or loaded in this run: there's no newer night to save. Opening the app
+        // and locking the phone wrote an empty mix over Last Night.
+        guard hasPlayedThisRun || isAnythingPlaying || hasLoadedEpisode else { return }
+        // At rest the switches are off, so the last session's bed: a lock after the timer's stop, or
+        // a deadline found passed over a paused mix, saved Last Night without its sounds.
+        let bed = currentBed
         // Capture the last-loaded podcast whenever one is selected in the mixer (an episode is
         // loaded), not only when it happens to be playing at this instant. saveLastMix runs from
         // pauseAll/stopAll, and a sleep-timer terminal stop pauses the player first — the old
@@ -1262,10 +1310,10 @@ final class AudioEngine: ObservableObject {
         let position: Double? = (loadedIsHead && !podPlayer.isLoadingItem && livePosition > 5) ? livePosition : nil
         let mix = SavedMix(
             name: "Last Night",
-            noiseOn: noiseOn,
+            noiseOn: bed.noise,
             noiseVolume: noiseVolume,
             noiseType: noiseType,
-            binauralOn: binauralOn,
+            binauralOn: bed.bin,
             binVolume: binVolume,
             binauralPreset: binauralPreset,
             podVolume: podVolume,
@@ -1438,8 +1486,10 @@ final class AudioEngine: ObservableObject {
         // podcast the user (or the timer's terminal stop) deliberately silenced — full volume,
         // no timer, all night. Invalidate the capture on every deliberate stop.
         podWasPlayingBeforeInterruption = false
+        isMasterPauseTransition = true   // the switches clear; the session's bed is remembered
         noiseOn = false
         binauralOn = false
+        isMasterPauseTransition = false
         podPlayer.stop()
         stopAppleMusic()
         sleepTimer.cancelTimer()

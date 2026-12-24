@@ -1456,6 +1456,21 @@ podcast and a sound playing. Set 5 min timers from the timer sheet (that sets th
 10. Note how long the lock screen keeps the app's play controls after a stop, and whether a stop, an
    hour and then Play still gives 15 (iOS may have ended the app).
 
+### AH. The whole mix from the lock screen's Play (added 2026-12-24, unit-tested only)
+After the night's timer has run out, Play on the lock screen or the earbuds brings back the
+background sounds as well as the podcast, for §AG's 15 minutes. Same hours as §AG (18:00 to 05:00).
+Do §AG first. Log line: `remote play after the timer: the bed comes back too`.
+1. **The mix.** Podcast, noise and beats, a 5 min timer, locked. After everything has stopped, press
+   Play once on the lock screen: ✅ all of it comes back at a comfortable level, then fades out and
+   stops 15 minutes later. Again with the earbuds' own button.
+2. **The podcast alone.** The same with no sounds on: ✅ only the podcast comes back.
+3. **Morning.** After 05:00, Play: ✅ only the podcast.
+4. **No podcast.** A night of sounds only (force-quit the app first, so no episode is loaded). After
+   the stop, press the earbuds' button. Note whether anything plays: the app shows no player on the
+   lock screen without an episode, so iOS may send the press elsewhere.
+5. **Last Night keeps its sounds.** After a stop, open the app, press nothing, lock it, then open it
+   again: ✅ Home's rows still name the sounds, and Play brings them back.
+
 ## Quick release checklist
 
 - [ ] ⌘U unit tests pass

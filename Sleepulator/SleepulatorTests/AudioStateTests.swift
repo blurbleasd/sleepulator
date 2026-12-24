@@ -5168,6 +5168,169 @@ final class PodcastLoadHoldTests: XCTestCase {
         }
     }
 
+    // MARK: the lock screen's Play after the timer
+
+    /// The timer's own stop, over whatever plays, and the podcast's own news of it.
+    private func runOut(_ e: AudioEngine) async {
+        e.sleepTimer.startSleepTimer(minutes: 0)
+        e.sleepTimer.handleTick(at: Date().addingTimeInterval(1))
+        let quiet = await waitUntil { !e.isAnythingPlaying }
+        XCTAssertTrue(quiet)
+        await settle()
+    }
+
+    private func night(hour: Int, episode: Bool = true) async -> (engine: AudioEngine, setHour: (Int) -> Void) {
+        let e = sleepEngine(nightMinutes: 45)
+        final class Clock { var now = Date() }
+        let clock = Clock()
+        let set: (Int) -> Void = { clock.now = Calendar.current.date(bySettingHour: $0, minute: 0, second: 0, of: Date())! }
+        set(hour)
+        e.sleepTimer.now = { clock.now }
+        e.sleepTimer.ambientTailFn = { 0 }
+        e.sleepTimer.cards = FakeSleepTimerCards()   // a real request can stall for seconds
+        if episode {
+            e.loadPodcast(fileURL.absoluteString, id: "remote-\(UUID().uuidString)", resume: false)
+            let up = await waitUntil { e.isPodPlaying }
+            XCTAssertTrue(up)
+        }
+        return (e, set)
+    }
+
+    /// Value: protects=Play on the lock screen after the timer brings back the bed that was on, with
+    /// the podcast, for 15 minutes, twice; fails_when=the remote Play reaches only the player, or
+    /// brings a sound that was off; why_new=no test pressed a remote Play; seam=podPlayer internal;
+    /// no_claim=a locked phone (TESTING §AH)
+    func testARemotePlayAfterTheTimerBringsBackTheBedThatWasOn() async {
+        for (noise, beats) in [(true, true), (true, false), (false, true), (false, false)] {
+            let (e, _) = await night(hour: 2)
+            defer { e.stopAll() }
+            e.noiseOn = noise
+            e.binauralOn = beats
+            let what = "noise \(noise), beats \(beats)"
+            for press in [e.podPlayer.remotePlay, e.podPlayer.remoteToggle] {
+                await runOut(e)
+                XCTAssertTrue(press(), what)
+                XCTAssertEqual(e.noiseOn, noise, what)
+                XCTAssertEqual(e.binauralOn, beats, what)
+                let playing = await waitUntil { e.isPodPlaying }
+                XCTAssertTrue(playing, what)
+                XCTAssertEqual(e.sleepTimer.timerTotal, 15 * 60, what)
+            }
+            let start = e.podPlayer.currentPositionSeconds ?? 0
+            let moving = await waitUntil { (e.podPlayer.currentPositionSeconds ?? 0) > start + 0.2 }
+            XCTAssertTrue(moving, what)   // AVPlayer itself says playing, not only the engine
+            XCTAssertFalse(e.podPlayer.remoteToggle(), "the same button still pauses the podcast")
+        }
+    }
+
+    /// Paused by a person, the deadline passed while the app slept, then one Play on the earbuds.
+    /// Value: protects=the paused bed comes back, timed; fails_when=the bed is read from the
+    /// switches a pause cleared, or an earlier session's bed comes back over a podcast alone;
+    /// why_new=the other overdue tests press the app's own Play; seam=none
+    func testARemotePlayOverAnOverduePauseBringsBackThatSessionsBed() async {
+        let (e, _) = await night(hour: 2)
+        defer { e.stopAll() }
+        e.noiseOn = true
+        e.pauseAll()
+        let quiet = await waitUntil { !e.isPodPlaying }
+        XCTAssertTrue(quiet)
+        e.sleepTimer.startSleepTimer(minutes: 0)
+        XCTAssertTrue(e.podPlayer.remotePlay())
+        XCTAssertTrue(e.noiseOn)
+        XCTAssertFalse(e.binauralOn)
+        XCTAssertEqual(e.sleepTimer.timerRemaining, 15 * 60, accuracy: 3)
+        let playing = await waitUntil { e.isPodPlaying }
+        XCTAssertTrue(playing)
+
+        // The orb pauses the mix, the earbuds play the podcast alone, and it's paused at the deadline.
+        e.pauseAll()
+        let quiet2 = await waitUntil { !e.isPodPlaying }
+        XCTAssertTrue(quiet2)
+        XCTAssertTrue(e.podPlayer.remotePlay())
+        let alone = await waitUntil { e.isPodPlaying }
+        XCTAssertTrue(alone)
+        XCTAssertFalse(e.noiseOn, "the timer hadn't run out")
+        e.togglePodcast()
+        let quiet3 = await waitUntil { !e.isPodPlaying }
+        XCTAssertTrue(quiet3)
+        e.sleepTimer.startSleepTimer(minutes: 0)
+        XCTAssertTrue(e.podPlayer.remotePlay())
+        XCTAssertFalse(e.noiseOn, "that session had no bed")
+    }
+
+    /// Value: protects=no noise over a morning podcast, after a person's stop, or before the
+    /// deadline; fails_when=the bed comes back outside the 15-minute rule; why_new=as above; seam=none
+    func testARemotePlayAnyOtherTimeIsThePodcastAlone() async {
+        for when in ["morning", "stopped by a person", "timer still running"] {
+            let (e, setHour) = await night(hour: 2)
+            defer { e.stopAll() }
+            e.noiseOn = true
+            switch when {
+            case "morning": await runOut(e); setHour(6)
+            case "stopped by a person": e.stopAll()
+            default: e.sleepTimer.startSleepTimer(minutes: 30); e.pauseAll()
+            }
+            let quiet = await waitUntil { !e.isAnythingPlaying }
+            XCTAssertTrue(quiet, when)
+            await settle()
+            XCTAssertTrue(e.podPlayer.remotePlay(), when)
+            XCTAssertFalse(e.noiseOn, when)
+            let playing = await waitUntil { e.isPodPlaying }
+            XCTAssertTrue(playing, when)
+        }
+    }
+
+    /// Value: protects=Play on a night with no podcast; fails_when=the press stops at the player that
+    /// has nothing to resume; seam=none; no_claim=iOS sending the press there (TESTING §AH)
+    func testARemotePlayOnANightWithNoPodcastBringsBackTheBed() async {
+        let (e, _) = await night(hour: 2, episode: false)
+        defer { e.stopAll() }
+        XCTAssertFalse(e.podPlayer.remotePlay(), "nothing has run out")
+        e.binauralOn = true
+        await runOut(e)
+        XCTAssertTrue(e.podPlayer.remotePlay())
+        XCTAssertTrue(e.binauralOn)
+        XCTAssertFalse(e.noiseOn)
+        XCTAssertEqual(e.sleepTimer.timerRemaining, 15 * 60, accuracy: 3)
+    }
+
+    /// The timer stops the mix, the app is opened and locked again, iOS ends it, and a new run gets
+    /// the earbuds' Play.
+    /// Value: protects=Last Night keeps its sounds through a lock at rest (Home's Resume and the
+    /// widget read it too), and a new run plays it; fails_when=a save at rest writes the cleared
+    /// switches; why_new=no test locked the phone at rest; seam=none; no_claim=iOS starting the app
+    /// for the press (TESTING §AH)
+    func testLastNightKeepsItsSoundsAtRestAndANewRunPlaysThem() async {
+        let d = UserDefaults.standard, was = d.data(forKey: "lastMix")
+        defer { d.set(was, forKey: "lastMix") }
+        func lock() async {
+            NotificationCenter.default.post(name: Notification.Name("AppDidEnterBackground"), object: nil)
+            await settle(0.2)
+        }
+        for pausedFirst in [false, true] {
+            let (e, _) = await night(hour: 2)
+            e.queueManager.queue = [Episode(id: e.podPlayer.currentEpisodeId!, title: "Queued", audioUrl: fileURL.absoluteString)]
+            e.noiseOn = true
+            if pausedFirst { e.pauseAll(); await lock() }
+            await runOut(e)
+            await lock()
+            XCTAssertEqual(e.lastMix?.noiseOn, true, "paused first: \(pausedFirst)")
+            XCTAssertEqual(e.lastMix?.binauralOn, false)
+
+            let (new, _) = await night(hour: 2, episode: false)
+            defer { new.stopAll() }
+            await lock()
+            XCTAssertEqual(new.lastMix?.noiseOn, true, "a run that never played wrote over it")
+            await runOut(new)                                     // the run-out is stored on a phone
+            XCTAssertTrue(new.podPlayer.remotePlay())
+            XCTAssertTrue(new.noiseOn)
+            XCTAssertFalse(new.binauralOn)
+            XCTAssertEqual(new.sleepTimer.timerRemaining, 15 * 60, accuracy: 3)
+            let playing = await waitUntil { new.isPodPlaying }
+            XCTAssertTrue(playing)
+        }
+    }
+
     // Value: protects=headphones out during a load holds it; fails_when=the route handler checks isPodPlaying only; why_new=only the call path was tested; seam=none
     func testHeadphonesOutDuringALoadKeepsItOffTheSpeaker() async {
         // AirPods out right after tapping an episode: it must not start on the speaker and wake the room.

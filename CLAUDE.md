@@ -231,6 +231,11 @@ code a rule protects. If the two disagree, this file wins.
     stay silent.
   - A podcast start goes through `readyForPodcastPlay()`, which also ends the ambient tail and times
     the Play by the same rule: cancelling the tail alone left the sound on all night.
+  - The lock screen's and the earbuds' Play (`PodcastPlayer.remotePlay`/`remoteToggle` →
+    `AudioEngine.remotePlay`) also brings back the bed in that window only: at any other time it is
+    the podcast alone. The bed is the last session's (`currentBed`): `pauseAll` and `stopAll` clear
+    the switches without forgetting it, a new session replaces it, and `saveLastMix` at rest saves
+    it, so a lock after the stop keeps Last Night's sounds. A run that has played nothing saves none.
   - The Ends page's Play ends a countdown a pause left running first (`SessionStart`), so the length
     just picked wins.
 - **All night gets a night too.** Untimed, `nightProgress` runs on the clock (`UntimedNight`:
