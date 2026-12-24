@@ -2897,6 +2897,209 @@ final class NightTimerSessionStartTests: XCTestCase {
     }
 }
 
+/// After the night's timer has run out, one Play before 05:00 gives 15 more minutes
+/// (docs/designs/GLANCE-MORE-TIME-AND-VOLUME.md, "After the timer has ended").
+@MainActor
+final class FifteenMoreMinutesTests: XCTestCase {
+    private final class NoopBackstop: SleepTimerBackstopScheduling {
+        func schedule(after seconds: TimeInterval) {}
+        func cancel() {}
+    }
+
+    private var clock = Date()
+
+    /// 23 December 2026 at `hour`, or a later day, on this machine's calendar.
+    private func at(_ hour: Int, _ minute: Int = 0, day: Int = 23) -> Date {
+        Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute))!
+    }
+
+    private func engine(ring: Double = 45) -> AudioEngine {
+        let e = AudioEngine()
+        e.sleepTimer.backstop = NoopBackstop()
+        e.nightLengthProvider = { ring }
+        e.focusMode = false
+        e.sleepTimer.now = { [unowned self] in clock }
+        addTeardownBlock { @MainActor in e.stopAll() }
+        return e
+    }
+
+    /// The timer's own stop, over playing sound.
+    private func runOut(_ e: AudioEngine) {
+        e.sleepTimer.startSleepTimer(minutes: 0)
+        e.sleepTimer.handleTick(at: Date().addingTimeInterval(1))
+        XCTAssertFalse(e.isAnythingPlaying)
+    }
+
+    func testTheNightsHours() {
+        func gives(_ ranOut: Date?, _ now: Date) -> Bool { SessionGuards.givesMoreMinutes(timerRanOutAt: ranOut, now: now) }
+        XCTAssertFalse(gives(nil, at(2)))
+        XCTAssertTrue(gives(at(23, 40), at(23, 50)))
+        XCTAssertTrue(gives(at(23, 40), at(4, 59, day: 24)), "across midnight")
+        XCTAssertFalse(gives(at(23, 40), at(5, day: 24)), "from 05:00 the ring's length")
+        XCTAssertTrue(gives(at(1), at(3)))
+        XCTAssertFalse(gives(at(1), at(6)))
+        XCTAssertFalse(gives(at(1), at(22)), "last night's timer doesn't shorten tonight")
+        XCTAssertFalse(gives(at(15), at(22)), "an afternoon nap's timer doesn't shorten bedtime")
+        XCTAssertFalse(gives(at(5), at(23)))
+        XCTAssertFalse(gives(at(3), at(2)), "a clock set back")
+    }
+
+    func testAPlayAfterTheTimersOwnStopGives15AndASecondOneGives15Again() {
+        let e = engine()
+        clock = at(1)
+        e.noiseOn = true
+        XCTAssertEqual(e.sleepTimer.timerRemaining, 45 * 60, accuracy: 2)
+        for _ in 0..<2 {
+            runOut(e)
+            clock += 20 * 60
+            e.noiseOn = true
+            XCTAssertEqual(e.sleepTimer.timerRemaining, 15 * 60, accuracy: 2)
+        }
+        runOut(e)
+        clock = at(5, 1)
+        e.noiseOn = true
+        XCTAssertEqual(e.sleepTimer.timerRemaining, 45 * 60, accuracy: 2, "morning: the ring's length")
+    }
+
+    func testAPersonsStopOrPickGoesByTheRing() {
+        let e = engine()
+        clock = at(1)
+        e.noiseOn = true
+        e.stopAll()                                               // Stop audio
+        e.noiseOn = true
+        XCTAssertEqual(e.sleepTimer.timerRemaining, 45 * 60, accuracy: 2)
+        runOut(e)
+        e.sleepTimer.forgetRunOut()                               // the ring or the sheet
+        e.noiseOn = true
+        XCTAssertEqual(e.sleepTimer.timerRemaining, 45 * 60, accuracy: 2)
+        runOut(e)
+        e.focusMode = true
+        e.focusMode = false
+        e.noiseOn = true
+        XCTAssertEqual(e.sleepTimer.timerRemaining, 45 * 60, accuracy: 2, "a switch to Focus ended that night")
+    }
+
+    /// Value: protects=the 15 minutes stop with no ambient tail, and the next night's timer gets its
+    /// tail back; fails_when=allowsTail is ignored or outlives its timer
+    func testNoTailAfterThe15ButTheRingsTimerKeepsIts() {
+        for more in [true, false] {
+            let svc = SleepTimerService()
+            svc.backstop = NoopBackstop()
+            svc.ambientTailFn = { 15 * 60 }
+            svc.tailEligibleFn = { true }
+            var stops = 0
+            svc.stopAllFn = { stops += 1 }
+            if !more { svc.startSleepTimer(minutes: 15, allowsTail: false) }   // must not carry over
+            svc.startSleepTimer(minutes: 0, allowsTail: !more)
+            svc.handleTick(at: Date().addingTimeInterval(1))
+            XCTAssertEqual(svc.inTail, !more)
+            XCTAssertEqual(stops, more ? 1 : 0)
+            svc.cancelTimer()
+        }
+    }
+
+    /// A deadline that passed while paused: Play closes that timer at its deadline, and plays.
+    func testAPlayOverAnOverdueTimerIsntStopped() {
+        let e = engine()
+        clock = at(3)
+        e.noiseOn = true
+        e.toggleMasterTransport()                                 // paused
+        e.sleepTimer.startSleepTimer(minutes: 0)
+        var ends: [Bool] = []
+        let journal = e.sleepTimer.onTerminalStop
+        e.sleepTimer.onTerminalStop = { ends.append($1); journal?($0, $1, $2) }
+        e.toggleMasterTransport()                                 // one Play
+        XCTAssertEqual(ends, [true], "closed as a deadline found late")
+        XCTAssertTrue(e.noiseOn)
+        XCTAssertEqual(e.sleepTimer.timerRemaining, 15 * 60, accuracy: 2)
+        e.sleepTimer.handleTick(at: Date())
+        XCTAssertTrue(e.noiseOn, "a tick stopped the Play")
+    }
+
+    /// A Play before the deadline carries on the running timer, as before.
+    func testAPlayBeforeTheDeadlineKeepsTheTimer() {
+        let e = engine()
+        clock = at(1)
+        e.noiseOn = true
+        e.toggleMasterTransport()
+        e.toggleMasterTransport()
+        XCTAssertEqual(e.sleepTimer.timerRemaining, 45 * 60, accuracy: 3)
+    }
+
+    /// A call that ends after the deadline: nobody pressed Play, so nothing comes back and no 15
+    /// minutes start; the person's next Play gets them.
+    func testACallsEndPastTheDeadlineStaysSilent() {
+        let e = engine()
+        clock = at(2)
+        e.noiseOn = true
+        var restarts = 0
+        e.restartBedAfterInterruption = { restarts += 1; return true }
+        func note(_ t: AVAudioSession.InterruptionType) -> Notification {
+            Notification(name: AVAudioSession.interruptionNotification, object: nil,
+                         userInfo: [AVAudioSessionInterruptionTypeKey: t.rawValue])
+        }
+        e.handleInterruption(note: note(.began))
+        e.sleepTimer.startSleepTimer(minutes: 0)
+        e.handleInterruption(note: note(.ended))
+        XCTAssertEqual(restarts, 0)
+        XCTAssertFalse(e.isAnythingPlaying)
+        XCTAssertEqual(e.sleepTimer.timerRemaining, 0)
+        e.noiseOn = true
+        XCTAssertEqual(e.sleepTimer.timerRemaining, 15 * 60, accuracy: 2)
+    }
+
+    /// The Ends row (and Home's line) must promise what Play gives, not the ring's length.
+    /// Value: protects=the resting words match the timer Play starts; fails_when=lengthOnPlay ignores
+    /// the run-out or outlives a picked length; why_new=the rows read the raw ring; seam=none
+    func testTheEndsWordsAtRestSayWhatPlayGives() {
+        let e = engine()
+        clock = at(1)
+        func words() -> String {
+            TonightWords.ends(remaining: e.sleepTimer.timerRemaining, inTail: false, endOfEpisode: false,
+                              playing: e.isAnythingPlaying, lengthMinutes: e.sleepTimer.lengthOnPlay(ring: 45))
+        }
+        XCTAssertEqual(words(), "45 min")
+        e.noiseOn = true
+        runOut(e)
+        XCTAssertEqual(words(), "15 min")
+        e.sleepTimer.forgetRunOut()
+        XCTAssertEqual(words(), "45 min")
+    }
+
+    /// The podcast's Play over a bed whose switches stayed on (an interruption that never ended) is
+    /// no session edge; the 15 minutes must start all the same, not leave it playing untimed.
+    func testAPodcastPlayOverAnInterruptedBedIsTimedToo() {
+        let e = engine()
+        clock = at(2)
+        e.noiseOn = true
+        e.sleepTimer.startSleepTimer(minutes: 0)
+        e.sleepTimer.endOverdueTimerBeforePlay()                  // what `onResume` does
+        XCTAssertTrue(e.noiseOn)
+        e.isPodPlaying = true
+        XCTAssertEqual(e.sleepTimer.timerRemaining, 15 * 60, accuracy: 2)
+    }
+
+    /// iOS may end the silent app before the Play: the run-out is kept across a relaunch.
+    func testTheRunOutSurvivesARelaunchUntilItIsUsed() throws {
+        let name = "ran-out-\(UUID().uuidString)"
+        let d = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { d.removePersistentDomain(forName: name) }
+        let night = at(2)
+        let a = SleepTimerService(defaults: d)
+        a.backstop = NoopBackstop()
+        a.now = { night }
+        a.startSleepTimer(minutes: 0)
+        a.handleTick(at: Date().addingTimeInterval(1))
+        let b = SleepTimerService(defaults: d)
+        b.backstop = NoopBackstop()
+        b.now = { night + 3600 }
+        XCTAssertTrue(b.givesMoreMinutes)
+        b.startSleepTimer(minutes: 15, allowsTail: false)
+        XCTAssertFalse(SleepTimerService(defaults: d).givesMoreMinutes)
+        b.cancelTimer()
+    }
+}
+
 /// The untimed ("All night") night: it settles on the clock, a short pause keeps it, a long one
 /// ends it. Before, All night (the default) had nightProgress 0 all night, so no scene darkened.
 final class UntimedNightTests: XCTestCase {
@@ -4830,6 +5033,35 @@ final class PodcastLoadHoldTests: XCTestCase {
         XCTAssertTrue(resumed, "the call's end brings back what was starting")
     }
 
+    /// The earbud night: the podcast paused, the app asleep past the timer's end, then one Play.
+    /// `togglePodcast` reaches `PodcastPlayer.resume()`, as the lock screen's and AirPods' Play do.
+    /// Value: protects=one Play after a deadline that passed while paused plays, with 15 minutes;
+    /// fails_when=onResume stops closing the overdue timer (its next tick stops the Play), or the
+    /// close stops the player; why_new=no test pressed Play over an overdue timer; seam=none;
+    /// no_claim=a locked phone (TESTING §AG)
+    func testOnePlayOverAnOverdueTimerPlaysFor15Minutes() async {
+        let e = sleepEngine(nightMinutes: 45)
+        defer { e.stopAll() }
+        let twoAM = Calendar.current.date(bySettingHour: 2, minute: 0, second: 0, of: Date())!
+        e.sleepTimer.now = { twoAM }
+        e.loadPodcast(fileURL.absoluteString, id: "overdue-\(UUID().uuidString)", resume: false)
+        let up = await waitUntil { e.isPodPlaying }
+        XCTAssertTrue(up)
+        e.togglePodcast()                                         // earbuds out
+        let paused = await waitUntil { !e.isPodPlaying }
+        XCTAssertTrue(paused)
+        e.sleepTimer.startSleepTimer(minutes: 0)                  // the night's deadline: passed
+        try? await Task.sleep(nanoseconds: 20_000_000)
+        e.togglePodcast()                                         // one Play
+        // A tick landing before the playing state does: it must find nothing to stop.
+        e.sleepTimer.handleTick(at: Date().addingTimeInterval(60))
+        let playing = await waitUntil { e.isPodPlaying }
+        XCTAssertTrue(playing)
+        XCTAssertEqual(e.sleepTimer.timerRemaining, 15 * 60, accuracy: 3)
+        await settle()
+        XCTAssertTrue(e.isPodPlaying, "the old timer stopped the Play")
+    }
+
     // Value: protects=headphones out during a load holds it; fails_when=the route handler checks isPodPlaying only; why_new=only the call path was tested; seam=none
     func testHeadphonesOutDuringALoadKeepsItOffTheSpeaker() async {
         // AirPods out right after tapping an episode: it must not start on the speaker and wake the room.
@@ -4921,7 +5153,9 @@ final class PodcastItemEndTests: XCTestCase {
         p.onQueueAdvance = { advances.append(($0, $1)) }
         let id = "short-\(UUID().uuidString)"
         p.play(url: try wav(seconds: 1), id: id, title: "Short", resume: false)
-        let ended = await waitUntil(10) { !advances.isEmpty }
+        // Long, and it costs nothing when all is well: the wait ends with the episode. On a stalled CI
+        // simulator (2026-12-03) the player only began 11.6 s in, just past the 10 s this used to allow.
+        let ended = await waitUntil(40) { !advances.isEmpty }
         XCTAssertTrue(ended, "a one-second episode must reach its end")
         XCTAssertEqual(advances.first?.id, id)
         XCTAssertEqual(advances.first?.finished, true)

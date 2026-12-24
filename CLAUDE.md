@@ -63,6 +63,8 @@ code a rule protects. If the two disagree, this file wins.
     the shared files.
   - Hosted tests await the Task a controller call returns (`BackupControllerTests`); never a short
     poll on the main actor.
+  - The unit-test host shows an empty window, not `ContentView` (`SleepulatorApp`,
+    `AppInfo.isUnitTestHost`): a test that needs a view hosts it in its own window.
   - A test that starts a Pomodoro puts it on fakes first (`PomodoroService.onFakes()`): `start()`
     otherwise posts a real notification and requests a real Live Activity, and `Activity.request`
     can stall about 3 s in the test host.
@@ -211,6 +213,16 @@ code a rule protects. If the two disagree, this file wins.
   (`timerOnPlay`, the mode-switch confirm over a live session, "the night veil only drops over
   sound") live in `SessionGuards`: change them there, not in view code. Tests that start sessions
   set `engine.nightLengthProvider`.
+- **After the night's timer runs out, a Play gives 15 more minutes** (`SessionGuards.givesMoreMinutes`:
+  it ran out between 18:00 and 05:00, and it isn't 05:00 yet), with no ambient tail
+  (`startSleepTimer(allowsTail:)`), and never writes the ring's length.
+  - "Ran out" is `SleepTimerService.ranOutAt`, set by the terminal stop only. Any cancel, a person's
+    stop, a picked length (`forgetRunOut`) or a session start clears it. It's stored for a relaunch
+    (`sleepTimerRanOutAt`, this phone's: keep it OUT of `Backup.kinds`).
+  - A person's Play path that can run in the background calls `endOverdueTimerBeforePlay()` first (the
+    podcast's goes through `onResume`): it closes a timer that ran out while paused, or that timer's
+    next tick stops the Play. Sound that comes back by itself never calls it: an interruption's end
+    reconciles the timer instead and stays silent.
 - **All night gets a night too.** Untimed, `nightProgress` runs on the clock (`UntimedNight`:
   0 → 1 over 45 min from the session's start; a pause under 30 min keeps it, a longer one ends it;
   a switch to Focus ends it). Visual only: the audio fade never reads it. Views that darken with it

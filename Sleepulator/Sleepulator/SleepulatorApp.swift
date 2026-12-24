@@ -33,8 +33,15 @@ struct SleepulatorApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
-                .environmentObject(tips)
+            // A unit-test host shows an empty window (the hosted tests need its window scene, not
+            // Home). Home's animated sky and its own audio engine ran beside the whole suite and
+            // competed with it on a slow CI simulator (CLAUDE.md, "Unit tests").
+            if AppInfo.isUnitTestHost {
+                Color.black
+            } else {
+                ContentView()
+                    .environmentObject(tips)
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {

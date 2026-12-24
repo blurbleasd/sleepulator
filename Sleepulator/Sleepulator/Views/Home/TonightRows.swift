@@ -196,11 +196,11 @@ struct EndsRow: View {
         TonightRow(label: "Ends",
                    spokenValue: TonightWords.endsSpoken(remaining: sleepTimer.timerRemaining, inTail: sleepTimer.inTail,
                                                         endOfEpisode: sleepTimer.isEndOfEpisode, playing: playing,
-                                                        lengthMinutes: lengthMinutes),
+                                                        lengthMinutes: sleepTimer.lengthOnPlay(ring: lengthMinutes)),
                    hint: "Opens when tonight ends.", identifier: "tonightEnds", pal: pal, action: action) {
             Text(TonightWords.ends(remaining: sleepTimer.timerRemaining, inTail: sleepTimer.inTail,
                                    endOfEpisode: sleepTimer.isEndOfEpisode, playing: playing,
-                                   lengthMinutes: lengthMinutes))
+                                   lengthMinutes: sleepTimer.lengthOnPlay(ring: lengthMinutes)))
                 .monospacedDigit()
         }
     }

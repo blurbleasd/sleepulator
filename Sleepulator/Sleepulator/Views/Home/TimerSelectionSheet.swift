@@ -259,6 +259,7 @@ struct TimerSelectionSheet: View {
                 // set): no button. It never reads "Done".
                 if let commitTitle {
                     Button(action: {
+                        audio.sleepTimer.forgetRunOut()   // a length just picked beats 15 more minutes
                         if episodeChosen {
                             audio.startEndOfEpisodeTimer()
                         } else if allNight {

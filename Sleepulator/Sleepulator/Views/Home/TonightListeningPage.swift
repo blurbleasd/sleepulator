@@ -613,7 +613,7 @@ private struct EndsJump: View {
                 Image(systemName: "moon.zzz").accessibilityHidden(true)
                 Text(TonightWords.ends(remaining: sleepTimer.timerRemaining, inTail: sleepTimer.inTail,
                                        endOfEpisode: sleepTimer.isEndOfEpisode, playing: playing,
-                                       lengthMinutes: nightLength))
+                                       lengthMinutes: sleepTimer.lengthOnPlay(ring: nightLength)))
                     .monospacedDigit()
                     .lineLimit(1)
             }
@@ -626,7 +626,7 @@ private struct EndsJump: View {
         .accessibilityLabel("Ends")
         .accessibilityValue(TonightWords.endsSpoken(remaining: sleepTimer.timerRemaining, inTail: sleepTimer.inTail,
                                                     endOfEpisode: sleepTimer.isEndOfEpisode, playing: playing,
-                                                    lengthMinutes: nightLength))
+                                                    lengthMinutes: sleepTimer.lengthOnPlay(ring: nightLength)))
         .accessibilityHint("Opens when tonight ends.")
         .accessibilityIdentifier("listeningEnds")
     }

@@ -1389,7 +1389,8 @@ timer: 5 minutes. Afterwards, Settings ▸ Backup & support ▸ Export the playb
    keeps counting, now without "+15m". Leave the phone locked past the 5 minutes, then wake the
    lock screen: ✅ the card is gone, without opening the app. Log:
    `card: handed to the system, removed at the timer's end in …s`. Then press Play on the lock
-   screen: ✅ the sound stops at once (`terminal stop: duration timer found …s past its deadline`).
+   screen: ✅ on a build with §AG, the sound plays for 15 more minutes (before 05:00; needs a
+   podcast). Before it, the sound stopped at once (`duration timer found …s past its deadline`).
 3. **Back in the app before the end.** As step 2, but open the app at about 3 minutes. ✅ One
    card on the lock screen again, with "+15m". Tap Stop in the app: ✅ the card goes.
 4. **A card left by a force-quit.** Start the 5 min timer, lock, see the card. Unlock and
@@ -1400,6 +1401,26 @@ timer: 5 minutes. Afterwards, Settings ▸ Backup & support ▸ Export the playb
 5. **The usual night**, when convenient: a podcast, the bed, the ring's timer and your tail.
    ✅ At the timer's end the card switches to "Winding down — ambient only" and counts the tail
    (as designed, §3C.4); at the tail's end it goes. In the morning: ✅ no card.
+
+### AG. 15 more minutes after the timer (added 2026-12-23, unit-tested only)
+Once the night's timer has run out, one Play before 05:00 gives 15 minutes and leaves the ring's
+length alone. (§AD and §AF are Tonight's, on its own branch.) Do this between 18:00 and 05:00, with a
+podcast and a sound playing. Set 5 min timers from the timer sheet (that sets the ring to 5 too).
+1. **After the stop, locked.** Let the timer (and its tail) end with the phone locked. Press Play once
+   on the lock screen or the earbuds. ✅ The podcast plays. Leave it locked: ✅ it fades and stops 15
+   minutes after the Play, with no tail. Log: `the night's timer had run out: this Play gets 15 more
+   minutes`, `sleep timer started: 15m`, `terminal stop: duration timer fade complete`.
+2. **The earbud night.** Start a 5 min timer with the podcast alone, lock, take the earbuds out at 2
+   minutes, and leave the phone locked for 10. Put them in and press Play once. ✅ The sound comes back
+   and stays. Log: `terminal stop: duration timer already over at Play`, then `sleep timer started: 15m`.
+3. **Again.** After step 1's stop, Play once more: ✅ 15 minutes again.
+4. **In the app.** After a stop, open Home: ✅ the line under the orb ends in "15m" and the ring still
+   shows its length. Turn the ring, then Play: ✅ the ring's length, not 15.
+5. **A stop isn't an end.** Tap Stop audio on the card, then Play: ✅ the ring's length.
+6. **A call past the end.** Pass the deadline during a call, then hang up: ✅ silence. Play: ✅ 15 minutes.
+7. **Morning.** After 05:00, Play: ✅ the ring's length.
+8. Note how long the lock screen keeps the app's play controls after a stop, and whether a stop, an
+   hour and then Play still gives 15 (iOS may have ended the app).
 
 ## Quick release checklist
 
@@ -1428,3 +1449,4 @@ timer: 5 minutes. Afterwards, Settings ▸ Backup & support ▸ Export the playb
 | 2026-11-27, 2026-11-28 (two nights) | iPhone 16 Pro / iOS 27.2.1 | §3C and §Z.5 (informal); §Z.2 in passing | ✅ Sound held both nights; the person reported no notable issues. The verdicts and logs were copied off the phone by cable on 2026-11-29. Build: `1888be6` (Focus hidden, the same code as `main` `a6743f0`), the last install on record, not re-checked. Podcast with a 120 min night ring and the 60 min tail; Soften loud moments set to follow the mode, so it was on, not the limiter-off baseline planned. **Night 1** (22:56–01:56): `terminal stop: duration timer fade complete`, verdict timer + clean. Woken at 02:19, resumed from the lock screen: a new 120 min timer, two interruptions with `.ended` that came back, tail at 04:19, AirPods out at 04:53 paused it, recorded as interrupted. **Night 2** (22:55–01:56): an interruption 40 s in with no `.ended`, the podcast resumed by a person 74 s later, then played to the timer (tail 00:55, fade complete 01:55). But the journal recorded only 41 s, "interrupted": with the bed's switches on, the podcast's restart isn't a session edge, so the pause held and lapsed at 30 min. **Seen:** the log files kept writing while locked (00:55, 01:56). 7 lines say the tap missed its 1.5 s track-load window (`night limiter off … for this stream`). 4 were the gapless preload, and play() attached the tap in time after it. 3 were real misses, each the first stream after a launch or an idle stretch (11-27 14:43, 11-27 22:56, 11-28 07:49), so night 1's first episode played with no limiter. The window is 6 s since then (`trackLoadTimeoutSeconds`), and the preload no longer logs a miss. A timer started from the lock screen has no Live Activity (`Target is not foreground`). One `setActive(true) failed [resumeIfNeeded]` came during an interruption, with nothing after it. |
 | 2026-12-02 | iPhone 16 Pro / iOS not recorded | §3B.8 (which steps not stated) | ✅ Reported passed, in the person's words: "test passed" (in the planning session, asked whether the headphone-swap test had passed on the phone). They didn't say which of steps 0, a, b, c they ran or how many times. Build: since 2026-12-01 23:10 a Debug build of `585476c` (`claude/brightness-pass-120b61`), which sits on `2d978d1` with `Services/` and the widget unchanged; before that, from 2026-11-30 14:45, a Debug build of `2d978d1` itself. Either way the audio code under test is the `LimiterDSP` fix (`25eb303`) and its logging (`2871a94`). |
 | 2026-12-02 (reported) | iPhone 16 Pro / iOS not recorded | §AC as a whole; steps not itemised | ✅ Reported, in the user's words: "brightness passes". That is all they said: not which of §AC's steps they looked at, nor whether it was in the dark. No step is ticked on their behalf. Debug build of `585476c` on `claude/brightness-pass-120b61` (the brightness pass, the thumbnail-free episode rows, and under them the silent-podcast fix `2d978d1`), installed over the last one on 2026-12-01 at about 23:10. The report came through the planning session, not first-hand to the session that built it. Asked directly afterwards whether the "Settings" and "Podcasts" titles sit right on the phone (the one thing only seen on an iOS 26.5 simulator), the user answered "Yes, both fine"; the collapse on scroll and the small titles weren't asked about. |
+| 2026-12-23 (reported) | iPhone 16 Pro / iOS not recorded | §AE step 2, its first half (the card, not the Play after it) | ✅ Reported, in the person's words: "timer test passed". They had been asked to start a 5 min timer, lock the phone, pause at about 2 minutes, and see the card go when the timer would have ended. The log lines weren't checked. Debug build of `bfe7915` (Tonight step 2 with this fix, `25d049b`), installed 2026-12-22. Owed: the rest of step 2, and steps 1, 3, 4 and 5. |
