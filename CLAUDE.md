@@ -221,8 +221,10 @@ code a rule protects. If the two disagree, this file wins.
     (`sleepTimerRanOutAt`, this phone's: keep it OUT of `Backup.kinds`).
   - A person's Play path that can run in the background calls `endOverdueTimerBeforePlay()` first (the
     podcast's goes through `onResume`): it closes a timer that ran out while paused, or that timer's
-    next tick stops the Play. Sound that comes back by itself never calls it: an interruption's end
-    reconciles the timer instead and stays silent.
+    next tick stops the Play. With a switch still on (an interrupted bed, a stalled podcast) it also
+    starts the new timer at the press, since no session edge follows. Sound that comes back by itself
+    never calls it: an interruption's end and a media-services reset reconcile the timer instead and
+    stay silent.
 - **All night gets a night too.** Untimed, `nightProgress` runs on the clock (`UntimedNight`:
   0 → 1 over 45 min from the session's start; a pause under 30 min keeps it, a longer one ends it;
   a switch to Focus ends it). Visual only: the audio fade never reads it. Views that darken with it

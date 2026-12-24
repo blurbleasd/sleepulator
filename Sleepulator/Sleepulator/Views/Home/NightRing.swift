@@ -238,6 +238,7 @@ struct NightRing: View {
         .accessibilityValue(spokenValue)
         .accessibilityHint(locked ? "Locked while the night fades out."
                                   : !adjustable ? "Set it on the Ends page."
+                                  : sleepTimer.givesMoreMinutes ? "Swipe up or down to change. Play gives 15 more minutes."
                                   : "Swipe up or down to change. Play uses this length.")
         .accessibilityAdjustableAction { direction in
             guard !locked, adjustable else { return }

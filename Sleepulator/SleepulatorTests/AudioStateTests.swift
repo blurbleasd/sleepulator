@@ -3066,16 +3066,28 @@ final class FifteenMoreMinutesTests: XCTestCase {
         XCTAssertEqual(words(), "45 min")
     }
 
-    /// The podcast's Play over a bed whose switches stayed on (an interruption that never ended) is
-    /// no session edge; the 15 minutes must start all the same, not leave it playing untimed.
-    func testAPodcastPlayOverAnInterruptedBedIsTimedToo() {
+    /// The media server restarting is nobody's Play: past the deadline it stays silent.
+    /// Value: protects=no sound by itself after the timer; fails_when=the reset resumes before the
+    /// overdue timer is reconciled; why_new=the interruption test doesn't reach the reset; seam=none
+    func testAMediaResetPastTheDeadlineStaysSilent() {
         let e = engine()
         clock = at(2)
         e.noiseOn = true
         e.sleepTimer.startSleepTimer(minutes: 0)
-        e.sleepTimer.endOverdueTimerBeforePlay()                  // what `onResume` does
-        XCTAssertTrue(e.noiseOn)
-        e.isPodPlaying = true
+        e.handleMediaServicesReset()
+        XCTAssertFalse(e.isAnythingPlaying)
+        XCTAssertEqual(e.sleepTimer.timerRemaining, 0)
+        XCTAssertTrue(e.sleepTimer.givesMoreMinutes, "the next Play still gets its 15")
+    }
+
+    /// Siri or the widget over a bed an interruption left "on": one Play is enough.
+    func testTheWidgetsPlayOverAnInterruptedOverdueBedPlays() {
+        let e = engine()
+        clock = at(2)
+        e.noiseOn = true
+        e.sleepTimer.startSleepTimer(minutes: 0)
+        NotificationCenter.default.post(name: Notification.Name("StartSleepulatorMix"), object: nil)
+        XCTAssertTrue(e.isAnythingPlaying)
         XCTAssertEqual(e.sleepTimer.timerRemaining, 15 * 60, accuracy: 2)
     }
 
@@ -5060,6 +5072,27 @@ final class PodcastLoadHoldTests: XCTestCase {
         XCTAssertEqual(e.sleepTimer.timerRemaining, 15 * 60, accuracy: 3)
         await settle()
         XCTAssertTrue(e.isPodPlaying, "the old timer stopped the Play")
+    }
+
+    /// A Play over switches that still read as playing (a bed an interruption paused, a stalled
+    /// podcast) has no session edge: it is timed at the press, even if its load is then paused.
+    /// Value: protects=no untimed night after an overdue timer is closed; fails_when=the 15 minutes
+    /// wait for the podcast to start; why_new=the other cases all start from rest; seam=none
+    func testAPlayWithNoEdgeToFollowIsTimedAtThePress() async {
+        let twoAM = Calendar.current.date(bySettingHour: 2, minute: 0, second: 0, of: Date())!
+        for stalled in [false, true] {
+            let e = sleepEngine(nightMinutes: 45)
+            defer { e.stopAll() }
+            e.sleepTimer.now = { twoAM }
+            if stalled { e.isPodPlaying = true } else { e.noiseOn = true }
+            e.sleepTimer.startSleepTimer(minutes: 0)
+            try? await Task.sleep(nanoseconds: 20_000_000)
+            e.loadPodcast(fileURL.absoluteString, id: "edge-\(UUID().uuidString)", resume: false)
+            e.resumePodcast()                                     // Play, the load still in flight
+            XCTAssertEqual(e.sleepTimer.timerRemaining, 15 * 60, accuracy: 3, "stalled: \(stalled)")
+            e.handleInterruption(note: interruption(.began))      // the load paused before it lands
+            XCTAssertGreaterThan(e.sleepTimer.timerRemaining, 0, "the paused load left it untimed")
+        }
     }
 
     // Value: protects=headphones out during a load holds it; fails_when=the route handler checks isPodPlaying only; why_new=only the call path was tested; seam=none

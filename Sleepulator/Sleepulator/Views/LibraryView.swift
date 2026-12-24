@@ -124,7 +124,8 @@ struct LibraryView: View {
                     // your shows, and absent (never an empty card) when there's nothing to resume.
                     if searchText.isEmpty, !plan.isEmpty {
                         Section {
-                            TonightShelfView(plan: plan, pal: pal, focusMode: focusMode, nightMinutes: nightLength,
+                            TonightShelfView(plan: plan, pal: pal, focusMode: focusMode,
+                                             nightMinutes: audio.sleepTimer.lengthOnPlay(ring: nightLength),
                                              onResume: {
                                                  guard let r = plan.resume else { return }
                                                  UIImpactFeedbackGenerator(style: .light).impactOccurred()

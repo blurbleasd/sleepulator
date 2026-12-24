@@ -350,13 +350,17 @@ final class AudioEngine: ObservableObject {
     /// no-op while the night plays; outside Focus, which keeps no night.
     private func notePodcastPlayingOverBed(wasPodPlaying: Bool) {
         guard !wasPodPlaying, isPodPlaying, noiseOn || binauralOn, !focusMode else { return }
-        // This Play found the night's timer already over and closed it: with no session edge to
-        // start the 15 more minutes, the sound would run on untimed.
-        if sleepTimer.ranOutAt != nil {
-            beginSleepNight()
-        } else {
-            nightJournal.sessionStarted()
-        }
+        nightJournal.sessionStarted()
+    }
+
+    /// A person pressed Play: close a timer that ran out while the sound was paused, so its next
+    /// tick can't stop this Play. If a switch still reads as playing (a bed an interruption paused,
+    /// a stalled podcast), no session edge will follow to time the Play, so its timer starts here,
+    /// at the press: waiting for the podcast to land left the sound untimed all night when the load
+    /// was paused, failed, or was never seen as a change.
+    private func endOverdueTimerBeforePlay() {
+        guard sleepTimer.endOverdueTimerBeforePlay(), isAnythingPlaying else { return }
+        beginSleepNight()
     }
 
     /// A Sleep night begins: from rest, or by switching from Focus with the sound still playing
@@ -776,7 +780,7 @@ final class AudioEngine: ObservableObject {
         // Interruptions resume through here too, but `handleInterruption` has already ended an
         // overdue timer by then.
         podPlayer.onResume = { [weak self] in
-            self?.sleepTimer.endOverdueTimerBeforePlay()
+            self?.endOverdueTimerBeforePlay()
             guard let self, self.sleepTimer.inTail else { return }
             Log.timer.notice("podcast resumed during ambient tail — cancelling sleep timer so it's audible")
             self.sleepTimer.cancelTimer()
@@ -798,7 +802,7 @@ final class AudioEngine: ObservableObject {
             // and every morning resume replayed its last ~30s (adaptive rewind) under its own
             // stale title. That is the "tracks repeating / position wrong" report.
             guard let self, self.podPlayer.didPlayToEnd else { return false }
-            self.sleepTimer.endOverdueTimerBeforePlay()   // `onResume` doesn't run on this path
+            self.endOverdueTimerBeforePlay()   // `onResume` doesn't run on this path
             let loadedId = self.podPlayer.currentEpisodeId
             // Drop the spent episode if the queue still has it at the head (the end-of-episode
             // case); the hold case already removed it.
@@ -851,8 +855,10 @@ final class AudioEngine: ObservableObject {
         
         notificationTokens.append(NotificationCenter.default.addObserver(forName: Notification.Name("StartSleepulatorMix"), object: nil, queue: .main) { [weak self] _ in
             guard let self = self else { return }
+            // A timer that ran out while an interruption held the sound: end that session first.
+            // Its switches still read as playing, and the Play was ignored.
+            self.sleepTimer.reconcileIfExpired()
             if !self.isAnythingPlaying {
-                self.sleepTimer.endOverdueTimerBeforePlay()
                 if let last = self.lastMix {
                     self.resumeMix(last)
                 } else {
@@ -1015,7 +1021,7 @@ final class AudioEngine: ObservableObject {
         if podPlayer.hasPlayer || podPlayer.isLoadingItem {
             podPlayer.resume()
         } else if let first = queueManager.queue.first {
-            sleepTimer.endOverdueTimerBeforePlay()   // a resume does this in `onResume`
+            endOverdueTimerBeforePlay()   // a resume does this in `onResume`
             podTitle = first.title
             loadPodcast(first.audioUrl, id: first.id)
         }
@@ -1192,7 +1198,7 @@ final class AudioEngine: ObservableObject {
             lastActiveSnapshot = (noiseOn, binauralOn, isPodPlaying)
             pauseAll()
         } else {
-            sleepTimer.endOverdueTimerBeforePlay()
+            endOverdueTimerBeforePlay()
             let snap = lastActiveSnapshot
             if !snap.noise && !snap.bin && !snap.pod {
                 noiseOn = true
@@ -1259,7 +1265,7 @@ final class AudioEngine: ObservableObject {
     }
     
     func resumeMix(_ mix: SavedMix) {
-        sleepTimer.endOverdueTimerBeforePlay()
+        endOverdueTimerBeforePlay()
         self.noiseType = NoiseType.migrate(mix.noiseType)
         self.noiseVolume = mix.noiseVolume
         self.extraLayers = (mix.extraLayers ?? []).prefix(Self.maxExtraLayers).map {
@@ -1530,7 +1536,7 @@ final class AudioEngine: ObservableObject {
     /// resume. A fresh `play()` never fires that hook, so without this the podcast plays at the
     /// tail's near-zero fade and is then stopped. Not on the queue's own auto-advance.
     private func cancelTailForManualStart() {
-        sleepTimer.endOverdueTimerBeforePlay()
+        endOverdueTimerBeforePlay()
         guard sleepTimer.inTail else { return }
         Log.timer.notice("podcast started manually during ambient tail — cancelling sleep timer so it's audible")
         sleepTimer.cancelTimer()
@@ -1671,7 +1677,7 @@ final class AudioEngine: ObservableObject {
             // for a moment, until the first tick found the deadline. Nobody pressed Play, so this
             // never earns 15 more minutes; the next Play does.
             if sleepTimer.reconcileIfExpired() {
-                nightJournal.note("interruption ended after the timer")
+                Log.timer.notice("interruption ended after the timer: nothing comes back")
                 return
             }
 
@@ -1749,10 +1755,14 @@ final class AudioEngine: ObservableObject {
 
     /// The media server restarted (Apple: re-apply the category, reactivate, recreate players).
     /// Without this the podcast's AVPlayer stays invalid — silent — until the app is relaunched.
-    private func handleMediaServicesReset() {
+    /// Internal so tests can call it.
+    func handleMediaServicesReset() {
         Log.timer.error("media services were reset — re-asserting the session, rebuilding the podcast player")
         AudioSessionConfig.applyCategory()
         Log.activateAudioSession("media services reset")
+        // Nobody pressed Play: a timer that ran out meanwhile stops the sound, or the podcast's own
+        // resume below would close it and play on.
+        sleepTimer.reconcileIfExpired()
         genEngine.handleMediaServicesReset(restart: noiseOn || binauralOn)
         podPlayer.handleMediaServicesReset()
     }

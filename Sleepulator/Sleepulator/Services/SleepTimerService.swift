@@ -263,10 +263,12 @@ final class SleepTimerService: ObservableObject {
     /// A person pressed Play. If the timer's deadline passed while the sound was paused (earbuds
     /// out, the app asleep), close that timer first, ended at its deadline, without stopping
     /// anything: left running, its first tick stopped the sound a moment after the Play. Never
-    /// called for sound that comes back by itself (a call's end, Auto-Play).
-    func endOverdueTimerBeforePlay() {
-        guard let ended = overdueSince else { return }
+    /// called for sound that comes back by itself (a call's end, Auto-Play). True if it closed one:
+    /// the owner must then see that the Play gets a timer (`AudioEngine.endOverdueTimerBeforePlay`).
+    func endOverdueTimerBeforePlay() -> Bool {
+        guard let ended = overdueSince else { return false }
         fireTerminalStop("duration timer already over at Play", endedAt: ended, reconciled: true, stopping: false)
+        return true
     }
 
     /// The deadline of a duration timer that has passed unstopped, on the scenes' clock (which
