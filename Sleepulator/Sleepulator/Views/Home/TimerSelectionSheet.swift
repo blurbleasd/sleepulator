@@ -177,6 +177,7 @@ struct TimerSelectionSheet: View {
                 // ring back to All night (the ring is the setting) and turns a running timer off;
                 // it replaces the separate "Play all night" button that showed only mid-timer.
                 Button(action: {
+                    audio.sleepTimer.forgetRunOut()   // a length just picked beats 15 more minutes
                     if allNight {
                         nightLength = 0
                         if timerActive { audio.sleepTimer.cancelTimer() }

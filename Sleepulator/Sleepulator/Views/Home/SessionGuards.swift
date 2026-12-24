@@ -145,6 +145,25 @@ enum SessionGuards {
         return Int(length)
     }
 
+    /// What a Play gives once the night's timer has run out: the person is still awake.
+    static let moreMinutes = 15
+
+    /// Whether a Play now gets `moreMinutes`, not the ring's length: the night's last timer ran out
+    /// (`timerRanOutAt`: its own stop, or a deadline that passed while paused) in the same night,
+    /// 18:00 to 05:00 by the morning read-back's hours. An afternoon nap's timer never shortens
+    /// bedtime, and from 05:00 a Play is a new session.
+    static func givesMoreMinutes(timerRanOutAt: Date?, now: Date, calendar: Calendar = .current) -> Bool {
+        guard let ranOut = timerRanOutAt, ranOut <= now else { return false }
+        let hour = calendar.component(.hour, from: ranOut)
+        let evening = hour >= MorningReadback.nightFromHour
+        guard evening || hour < MorningReadback.nightUntilHour else { return false }
+        let day = calendar.startOfDay(for: ranOut)
+        guard let morning = calendar.date(byAdding: .day, value: evening ? 1 : 0, to: day),
+              let end = calendar.date(bySettingHour: MorningReadback.nightUntilHour, minute: 0, second: 0, of: morning)
+        else { return false }
+        return now < end
+    }
+
     /// The timer sheet's commit button. With nothing playing it starts the mix as well, so the
     /// timer can never be set against silence. With All night chosen it plays with no timer, or
     /// turns a running timer off; already playing all night, it has nothing to change.

@@ -1262,7 +1262,8 @@ timer: 5 minutes. Afterwards, Settings ▸ Backup & support ▸ Export the playb
    keeps counting, now without "+15m". Leave the phone locked past the 5 minutes, then wake the
    lock screen: ✅ the card is gone, without opening the app. Log:
    `card: handed to the system, removed at the timer's end in …s`. Then press Play on the lock
-   screen: ✅ the sound stops at once (`terminal stop: duration timer found …s past its deadline`).
+   screen: ✅ on a build with §AG, the sound plays for 15 more minutes (before 05:00; needs a
+   podcast). Before it, the sound stopped at once (`duration timer found …s past its deadline`).
 3. **Back in the app before the end.** As step 2, but open the app at about 3 minutes. ✅ One
    card on the lock screen again, with "+15m". Tap Stop in the app: ✅ the card goes.
 4. **A card left by a force-quit.** Start the 5 min timer, lock, see the card. Unlock and
@@ -1273,6 +1274,26 @@ timer: 5 minutes. Afterwards, Settings ▸ Backup & support ▸ Export the playb
 5. **The usual night**, when convenient: a podcast, the bed, the ring's timer and your tail.
    ✅ At the timer's end the card switches to "Winding down — ambient only" and counts the tail
    (as designed, §3C.4); at the tail's end it goes. In the morning: ✅ no card.
+
+### AG. 15 more minutes after the timer (added 2026-12-23, unit-tested only)
+Once the night's timer has run out, one Play before 05:00 gives 15 minutes and leaves the ring's
+length alone. (§AD and §AF are Tonight's, on its own branch.) Do this between 18:00 and 05:00, with a
+podcast and a sound playing. Set 5 min timers from the timer sheet (that sets the ring to 5 too).
+1. **After the stop, locked.** Let the timer (and its tail) end with the phone locked. Press Play once
+   on the lock screen or the earbuds. ✅ The podcast plays. Leave it locked: ✅ it fades and stops 15
+   minutes after the Play, with no tail. Log: `the night's timer had run out: this Play gets 15 more
+   minutes`, `sleep timer started: 15m`, `terminal stop: duration timer fade complete`.
+2. **The earbud night.** Start a 5 min timer with the podcast alone, lock, take the earbuds out at 2
+   minutes, and leave the phone locked for 10. Put them in and press Play once. ✅ The sound comes back
+   and stays. Log: `terminal stop: duration timer already over at Play`, then `sleep timer started: 15m`.
+3. **Again.** After step 1's stop, Play once more: ✅ 15 minutes again.
+4. **In the app.** After a stop, open Home: ✅ the line under the orb ends in "15m" and the ring still
+   shows its length. Turn the ring, then Play: ✅ the ring's length, not 15.
+5. **A stop isn't an end.** Tap Stop audio on the card, then Play: ✅ the ring's length.
+6. **A call past the end.** Pass the deadline during a call, then hang up: ✅ silence. Play: ✅ 15 minutes.
+7. **Morning.** After 05:00, Play: ✅ the ring's length.
+8. Note how long the lock screen keeps the app's play controls after a stop, and whether a stop, an
+   hour and then Play still gives 15 (iOS may have ended the app).
 
 ## Quick release checklist
 

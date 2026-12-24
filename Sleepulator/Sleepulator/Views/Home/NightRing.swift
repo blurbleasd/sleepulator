@@ -290,6 +290,7 @@ struct NightRing: View {
 
     private func commit(_ minutes: Int) {
         lengthMinutes = NightRingMath.storable(minutes)
+        sleepTimer.forgetRunOut()   // a length just picked beats 15 more minutes
         switch NightRingMath.commit(minutes: minutes, playing: playing, timerActive: timerActive) {
         case .start(let m):
             sleepTimer.startSleepTimer(minutes: m)
@@ -342,10 +343,15 @@ struct NightLine: View {
         return lengthMinutes >= 5 ? "\(Int(lengthMinutes))m" : "All night"
     }
 
+    /// What Play will time: the ring's length, or 15 minutes once the night's timer has run out.
+    private var playLength: Double {
+        sleepTimer.givesMoreMinutes ? Double(SessionGuards.moreMinutes) : lengthMinutes
+    }
+
     private var text: String {
         let t = Self.timerText(remaining: sleepTimer.timerRemaining, inTail: sleepTimer.inTail,
                                endOfEpisode: sleepTimer.isEndOfEpisode, playing: playing,
-                               lengthMinutes: lengthMinutes)
+                               lengthMinutes: playLength)
         return playing ? t : "\(resumeText) · \(t)"
     }
 
@@ -353,7 +359,7 @@ struct NightLine: View {
     private var spokenText: String {
         let t = Self.timerText(remaining: sleepTimer.timerRemaining, inTail: sleepTimer.inTail,
                                endOfEpisode: sleepTimer.isEndOfEpisode, playing: playing,
-                               lengthMinutes: lengthMinutes)
+                               lengthMinutes: playLength)
         let words = Self.spoken(t)
         return playing ? words : "\(resumeText.replacingOccurrences(of: " · ", with: ", ")), \(words)"
     }
