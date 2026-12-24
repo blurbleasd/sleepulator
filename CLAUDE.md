@@ -158,7 +158,7 @@ code a rule protects. If the two disagree, this file wins.
   (`PodcastPlayer.onLimiterUnavailable` → `AudioEngine.limiterOffForStream`): one dim line in the
   full player, only with the limiter on, never a `playbackNote`. One that only missed the 6 s
   window goes on late (`LateLimiterAttach`): looked for every 50 ms while the item loads, then
-  once a second, for up to 3 min; put on the item only while it is `currentItem`, at the stream's
+  once a second, for up to 3 min of waiting (the app asleep doesn't count); put on the item only while it is `currentItem`, at the stream's
   level when it's already sounding (a mix set mid-sound pauses the item ~0.3 s); the watchdog
   waits for its first buffer, and one never fed comes off again (`LateTapProof`).
 - **The podcast `AVPlayer` is disposable.** Every item carries the limiter tap (volume and the

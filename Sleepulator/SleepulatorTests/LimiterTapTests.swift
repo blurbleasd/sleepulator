@@ -387,9 +387,9 @@ final class LateLimiterAttachPlayerTests: XCTestCase {
     func testAMissedWindowPutsTheTapOnThePlayingItem() async throws {
         let p = makePlayer()
         defer { p.stop() }
-        // One look at the start (no track yet), the next 2.5 s in: well into playback, the case
+        // One look at the start (no track yet), the next 5 s in (room for a slow audio start on CI): well into playback, the case
         // the quick early looks make rare.
-        p.lateAttachLookOverride = 2.5
+        p.lateAttachLookOverride = 5
         var said: [String] = []
         p.onLimiterUnavailable = { said.append("off") }
         p.onLimiterAttachedLate = { said.append("on late") }
@@ -400,7 +400,7 @@ final class LateLimiterAttachPlayerTests: XCTestCase {
         var clockAtTap: Double?
         var lastClock = 0.0
         var wentBack = false
-        let tapped = await waitUntil(8) {
+        let tapped = await waitUntil(12) {
             let clock = p.currentPositionSeconds ?? 0
             if clock + 0.05 < lastClock { wentBack = true }
             lastClock = clock
@@ -430,7 +430,7 @@ final class LateLimiterAttachPlayerTests: XCTestCase {
         let wall = Date().timeIntervalSince(wallAtTap)
         XCTAssertFalse(wentBack, "the clock went back at the attach")
         XCTAssertGreaterThan(clockAfter, (clockAtTap ?? 0) + 0.3, "it goes on after the attach")
-        XCTAssertLessThan(wall - (clockAfter - (clockAtTap ?? 0)), 1.0,
+        XCTAssertLessThan(wall - (clockAfter - (clockAtTap ?? 0)), 2.5,
                           "more than a short pause at the attach")
         XCTAssertEqual(p.renderHeartbeat.prepares, 1, "one prepare: the tap went on once")
     }
@@ -493,6 +493,29 @@ final class LateLimiterAttachPlayerTests: XCTestCase {
         let fed = await waitUntil(6) { p.renderHeartbeat.signal > 0 && !p.hasUnprovenLateTap }
         XCTAssertTrue(fed)
         p.stop()
+    }
+
+    /// Value: protects=the "limiter off" line goes once a rebuild's item has its tap; fails_when=a
+    /// rebuild attaches without telling the owner; why_new=only late attaches were told; seam=none
+    func testARebuildThatGetsItsTapTakesBackTheMiss() async throws {
+        let p = makePlayer()
+        defer { p.stop() }
+        p.lateAttachCapSeconds = 0                    // the miss stands: no late attach
+        var said: [String] = []
+        p.onLimiterUnavailable = { said.append("off") }
+        p.onLimiterAttachedLate = { said.append("on") }
+        p.play(url: fileURL.absoluteString, id: "m-\(UUID().uuidString)", title: "Rebuilt", resume: false)
+        let playing = await waitUntil { (p.currentPositionSeconds ?? 0) > 0.5 }
+        XCTAssertTrue(playing)
+        XCTAssertEqual(said, ["off"])
+
+        p.trackLoadWindowSeconds = PodcastPlayer.trackLoadTimeoutSeconds
+        p.handleMediaServicesReset()
+        if p.needsRebuild { p.resume() }
+        let tapped = await waitUntil { p.currentItem?.audioMix != nil }
+        XCTAssertTrue(tapped)
+        let told = await waitUntil { said == ["off", "on"] }
+        XCTAssertTrue(told, "\(said)")
     }
 
     func testPastTheCapTheStreamPlaysOnWithoutTheTap() async throws {

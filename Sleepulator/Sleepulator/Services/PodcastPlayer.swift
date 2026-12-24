@@ -296,7 +296,8 @@ struct RenderHeartbeatMonitor {
 /// played about 65 minutes through the phone's speaker with nothing softening it, and its volume
 /// and the sleep fade went through `AVPlayer.volume` in steps. Pure, so the rules are unit-tested.
 nonisolated enum LateLimiterAttach {
-    /// How long after its load began a stream can still get its tap. A stream plays only once its
+    /// How long a stream can still get its tap: the window, then the time spent looking (a sleep
+    /// of the app in between doesn't count). A stream plays only once its
     /// track is known, so a playing stream's track turns up within a second or two of the miss;
     /// three minutes also covers a slow start that buffers a while before it plays. It's about as
     /// long as the stall watchdog rides out a stream that has stopped coming (`armStallWatchdog`),
@@ -823,6 +824,10 @@ final class PodcastPlayer: NSObject {
                     // Playback continues unprocessed. Do NOT use onPlaybackFailed, which flips the
                     // transport to "paused" for a working stream.
                     onLimiterUnavailable?()
+                } else if needsRebuild {
+                    // A rebuild re-opens the episode without going through the owner's load, so a
+                    // miss said for the dead player's item is taken back here.
+                    onLimiterAttachedLate?()
                 }
                 // Too slow, not tapless: keep looking for the track while the stream plays. Started
                 // before the item goes into the player, but it can't look before this task's next
@@ -1550,7 +1555,7 @@ final class PodcastPlayer: NSObject {
     /// The late attach: after a missed window, look for `item`'s audio track (every 50 ms while the
     /// item loads, then once a second, `LateLimiterAttach.nextLook`), and put the tap on when it
     /// turns up, if the item is still the loaded one (`LateLimiterAttach.step`). Until
-    /// `LateLimiterAttach.capSeconds` after the load began. Usually it goes on as the item becomes
+    /// `LateLimiterAttach.capSeconds` of waiting. Usually it goes on as the item becomes
     /// ready, before the sound starts; on an item already sounding the mix change pauses it about
     /// 0.3 s (simulator), which is why the early looks are quick.
     ///
@@ -1568,25 +1573,29 @@ final class PodcastPlayer: NSObject {
         let cap = lateAttachCapSeconds
         lateTapItem = ObjectIdentifier(item)
         lateTapTask = Task { @MainActor [weak self, weak item] in
+            // The cap counts the waits, not the clock: a pause that puts the app to sleep would
+            // otherwise use it all up, and the first look after a Play would give up.
+            var waited = self?.trackLoadWindowSeconds ?? 0
             // Nothing bound strongly across the sleep: both are only held for one look.
             while !Task.isCancelled,
-                  let wait = self?.lateAttachLook(at: item, loadStartedAt: loadStartedAt, cap: cap) {
+                  let wait = self?.lateAttachLook(at: item, loadStartedAt: loadStartedAt, waited: waited, cap: cap) {
                 try? await Task.sleep(nanoseconds: UInt64(max(0.01, wait) * 1_000_000_000))
+                waited += wait
             }
         }
     }
 
     /// One look for the late attach. Returns the seconds to the next look, or nil when the wait
     /// is over.
-    private func lateAttachLook(at item: AVPlayerItem?, loadStartedAt: Date, cap: Double) -> Double? {
+    private func lateAttachLook(at item: AVPlayerItem?, loadStartedAt: Date, waited: Double, cap: Double) -> Double? {
         guard let item else { return nil }   // released: replaced and gone
-        let elapsed = Date().timeIntervalSince(loadStartedAt)
+        let elapsed = Date().timeIntervalSince(loadStartedAt)   // for the log
         let track = Self.knownAudioTrack(of: item)
         let step = LateLimiterAttach.step(isCurrentItem: item === currentItem,
                                           hasAudioMix: item.audioMix != nil,
                                           pipelineDead: needsRebuild,
                                           trackKnown: track != nil,
-                                          elapsed: elapsed, cap: cap)
+                                          elapsed: waited, cap: cap)
         if step == .wait {
             return lateAttachLookOverride ?? LateLimiterAttach.nextLook(itemStillLoading: item.status == .unknown)
         }
