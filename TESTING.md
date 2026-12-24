@@ -1404,7 +1404,7 @@ timer: 5 minutes. Afterwards, Settings ▸ Backup & support ▸ Export the playb
 
 ### AG. 15 more minutes after the timer (added 2026-12-23, unit-tested only)
 On the phone since 2026-12-23 21:22 EST: a Debug build of `ddb60e7` (`claude/phone-fifteen-more`), the
-Tonight step 2 build with this merged in. On it the words in step 4 are the Ends row's: "15 min".
+Tonight step 2 build with this merged in; since 21:52 that evening, of `1ba8e0d`, which adds steps 8 and 9. On it the words in step 4 are the Ends row's: "15 min".
 
 Once the night's timer has run out, one Play before 05:00 gives 15 minutes and leaves the ring's
 length alone. (§AD and §AF are Tonight's, on its own branch.) Do this between 18:00 and 05:00, with a
