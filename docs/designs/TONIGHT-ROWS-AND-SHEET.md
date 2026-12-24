@@ -3,8 +3,8 @@
 **Status:** design brief, confirmed by the user on 2026-11-29, with a second round of decisions the
 same day (below). Step 1 built 2026-12-03 on main after PR #55 (local commits on
 `claude/hungry-almeida-a30d17`, not pushed), on the phone since that day. Step 2 built 2026-12-22 on
-top of it (local commits on `claude/tonight-listening-page`, not pushed), on the phone since that
-day (TESTING.md §AF owed). See the two "As built" sections.
+top of it (local commits on `claude/tonight-listening-page`, pushed 2026-12-23), on the phone since
+2026-12-22 (TESTING.md §AF owed). See the two "As built" sections.
 **Source:** the whole-app critique of 2026-11-29 (26/40), first priority issue: "one night, three
 apps". Product record: `PRODUCT.md`.
 
