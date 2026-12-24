@@ -226,3 +226,289 @@ final class LimiterTapTests: XCTestCase {
         XCTAssertEqual(state.sampleRate, 44100, "a format with no rate changes nothing")
     }
 }
+
+/// The late attach's rules (`LateLimiterAttach`): a stream whose track missed the 6 s window gets
+/// its tap once the track turns up, on the loaded item only, until the cap. On 2026-12-02 one
+/// such stream played about 65 minutes through the phone's speaker with no limiter.
+final class LateLimiterAttachTests: XCTestCase {
+    private func step(current: Bool = true, mix: Bool = false, dead: Bool = false,
+                      track: Bool = false, elapsed: Double = 10,
+                      cap: Double = LateLimiterAttach.capSeconds) -> LateLimiterAttach.Step {
+        LateLimiterAttach.step(isCurrentItem: current, hasAudioMix: mix, pipelineDead: dead,
+                               trackKnown: track, elapsed: elapsed, cap: cap)
+    }
+
+    func testAReplacedItemIsDroppedWhateverElseIsTrue() {
+        // Item-level news is filed by item: a track for an item a newer load replaced never goes on.
+        XCTAssertEqual(step(current: false, track: true), .replaced)
+        XCTAssertEqual(step(current: false, mix: true, dead: true, track: true, elapsed: 999), .replaced)
+    }
+
+    func testAnItemThatAlreadyHasATapGetsNoSecond() {
+        XCTAssertEqual(step(mix: true, track: true), .alreadyTapped)
+    }
+
+    func testADeadPlayersItemIsLeftToTheRebuild() {
+        // The rebuild loads a fresh item, which gets its own tap.
+        XCTAssertEqual(step(dead: true, track: true), .pipelineDead)
+    }
+
+    func testTheTapGoesOnWhenTheTrackTurnsUp() {
+        XCTAssertEqual(step(track: true, elapsed: 7), .attach)
+        // A look that comes late (the app was suspended) still taps a loaded item whose track is known.
+        XCTAssertEqual(step(track: true, elapsed: 400), .attach)
+    }
+
+    func testItWaitsUntilTheCapThenGivesUp() {
+        XCTAssertEqual(LateLimiterAttach.capSeconds, 180, "three minutes, the stall watchdog's ride-out")
+        XCTAssertEqual(step(elapsed: 6), .wait)
+        XCTAssertEqual(step(elapsed: 179.9), .wait)
+        XCTAssertEqual(step(elapsed: 180), .gaveUp)
+        XCTAssertEqual(step(elapsed: .nan), .gaveUp, "a clock that isn't a number ends the wait")
+        XCTAssertEqual(step(elapsed: 0, cap: 0), .gaveUp)
+    }
+
+    func testItLooksQuicklyWhileTheItemLoads() {
+        // So the tap goes on as the item becomes ready, before its sound starts: on an item
+        // already sounding the mix change pauses it about 0.3 s (simulator).
+        XCTAssertEqual(LateLimiterAttach.nextLook(itemStillLoading: true), 0.05)
+        XCTAssertEqual(LateLimiterAttach.nextLook(itemStillLoading: false), 1)
+    }
+
+    func testALateTapOnASoundingStreamStartsAtItsLevel() {
+        // Starting at 0 would dip the voice to silence and ease it back over ~0.36 s.
+        XCTAssertEqual(LateLimiterAttach.startLevel(target: 0.42, sounding: true), 0.42)
+        // AVPlayer.volume, which carried the level until now, clamps to 0…1.
+        XCTAssertEqual(LateLimiterAttach.startLevel(target: 1.4, sounding: true), 1)
+        XCTAssertEqual(LateLimiterAttach.startLevel(target: -0.1, sounding: true), 0)
+        XCTAssertEqual(LateLimiterAttach.startLevel(target: .nan, sounding: true), 0)
+    }
+
+    func testATapThatGoesOnBeforeTheSoundStartsSilent() {
+        // Paused, buffering or not yet playing: it eases up with the play's fade-in like any start.
+        XCTAssertEqual(LateLimiterAttach.startLevel(target: 0.42, sounding: false), 0)
+        XCTAssertEqual(LateLimiterAttach.startLevel(target: 1, sounding: false), 0)
+    }
+
+    func testTheLogLines() {
+        // TESTING.md §3D.5 looks for the first one in the exported playback log.
+        XCTAssertEqual(LateLimiterAttach.attachedLine(afterSeconds: 8.6), "night limiter on: attached late after 9s")
+        XCTAssertEqual(LateLimiterAttach.gaveUpLine(afterSeconds: 180.2),
+                       "night limiter off: no audio track after 180s, the stream plays on without it")
+        XCTAssertEqual(LateLimiterAttach.attachedLine(afterSeconds: .nan), "night limiter on: attached late after 0s")
+    }
+}
+
+/// A tap put on a playing item must show it's fed before the dead-pipeline watchdog judges it
+/// (`LateTapProof`); a tap never fed would otherwise read as a dead pipeline and rebuild a stream
+/// that may be playing fine.
+final class LateTapProofTests: XCTestCase {
+    func testAnyBufferThroughTheTapIsProof() {
+        var proof = LateTapProof(pullsAtAttach: 500)
+        XCTAssertEqual(proof.observe(pulls: 500, clock: 60, playing: true), .waiting)
+        XCTAssertEqual(proof.observe(pulls: 512, clock: 61, playing: true), .fed)
+    }
+
+    func testTenSecondsOfPlayWithNothingThroughIsNotTakenUp() {
+        var proof = LateTapProof(pullsAtAttach: 7)
+        var verdicts: [LateTapProof.Verdict] = []
+        for second in 0...10 { verdicts.append(proof.observe(pulls: 7, clock: 100 + Double(second), playing: true)) }
+        XCTAssertEqual(Array(verdicts.prefix(10)), Array(repeating: .waiting, count: 10))
+        XCTAssertEqual(verdicts.last, .notTakenUp)
+    }
+
+    func testTimeNotPlayingHereDoesNotCount() {
+        // Paused, buffering, or rendered elsewhere (AirPlay): the tap legitimately idles.
+        var proof = LateTapProof(pullsAtAttach: 7)
+        for second in 0...30 {
+            XCTAssertEqual(proof.observe(pulls: 7, clock: 100 + Double(second), playing: false), .waiting)
+        }
+        XCTAssertEqual(proof.unfedSeconds, 0)
+    }
+
+    func testASeekIsNotPlay() {
+        var proof = LateTapProof(pullsAtAttach: 7)
+        _ = proof.observe(pulls: 7, clock: 10, playing: true)
+        XCTAssertEqual(proof.observe(pulls: 7, clock: 70, playing: true), .waiting, "a jump forward is a seek")
+        XCTAssertEqual(proof.observe(pulls: 7, clock: 40, playing: true), .waiting, "and so is one back")
+        XCTAssertEqual(proof.unfedSeconds, 0)
+    }
+
+    func testPlayEitherSideOfAPauseAddsUp() {
+        var proof = LateTapProof(pullsAtAttach: 7)
+        for second in 0...6 { _ = proof.observe(pulls: 7, clock: Double(second), playing: true) }
+        _ = proof.observe(pulls: 7, clock: 6, playing: false)
+        var last: LateTapProof.Verdict = .waiting
+        for second in 6...10 { last = proof.observe(pulls: 7, clock: Double(second), playing: true) }
+        XCTAssertEqual(last, .notTakenUp)
+        XCTAssertEqual(proof.unfedSeconds, 10, accuracy: 0.001)
+    }
+}
+
+/// The late attach on a real AVPlayer (simulator), like `PodcastLoadHoldTests`: the window forced
+/// to miss (`trackLoadWindowSeconds = 0`), a local file whose track the item then knows at once.
+@MainActor
+final class LateLimiterAttachPlayerTests: XCTestCase {
+    private var fileURL: URL!
+
+    override func setUpWithError() throws {
+        fileURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("late-\(UUID().uuidString).wav")
+        try PodcastPlayerRebuildTests.quietWav(seconds: 20).write(to: fileURL)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: fileURL)
+    }
+
+    /// A player on its own store (it writes saved places on a stop), with the window missed.
+    private func makePlayer() -> PodcastPlayer {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("test.sleepulator.\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        let p = PodcastPlayer(storage: StorageManager(directory: dir))
+        p.trackLoadWindowSeconds = 0
+        return p
+    }
+
+    private func waitUntil(_ timeout: TimeInterval = 8, _ condition: () -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return true }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        return condition()
+    }
+
+    private func settle(_ seconds: Double) async {
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    }
+
+    func testAMissedWindowPutsTheTapOnThePlayingItem() async throws {
+        let p = makePlayer()
+        defer { p.stop() }
+        // One look at the start (no track yet), the next 2.5 s in: well into playback, the case
+        // the quick early looks make rare.
+        p.lateAttachLookOverride = 2.5
+        var said: [String] = []
+        p.onLimiterUnavailable = { said.append("off") }
+        p.onLimiterAttachedLate = { said.append("on late") }
+        p.play(url: fileURL.absoluteString, id: "late-\(UUID().uuidString)", title: "Late", resume: false)
+        let item = try XCTUnwrap(p.currentItem)
+
+        // Mid-play: the item plays untapped first (the miss), then gets its tap.
+        var clockAtTap: Double?
+        var lastClock = 0.0
+        var wentBack = false
+        let tapped = await waitUntil(8) {
+            let clock = p.currentPositionSeconds ?? 0
+            if clock + 0.05 < lastClock { wentBack = true }
+            lastClock = clock
+            if item.audioMix != nil, clockAtTap == nil { clockAtTap = clock }
+            return clockAtTap != nil
+        }
+        XCTAssertTrue(tapped, "the late attach never put the tap on")
+        XCTAssertGreaterThan(clockAtTap ?? 0, 1, "it should land on a stream already playing")
+        XCTAssertTrue(item === p.currentItem)
+        XCTAssertEqual(item.audioMix?.inputParameters.count, 1, "one tap, for the one audio track")
+        XCTAssertEqual(said, ["off", "on late"], "the miss is said, then taken back")
+
+        // The tap is taken up: fed real programme, and the watchdog's hold on it lifts.
+        let wallAtTap = Date()
+        let fed = await waitUntil(4) {
+            let clock = p.currentPositionSeconds ?? 0
+            if clock + 0.05 < lastClock { wentBack = true }
+            lastClock = clock
+            return p.renderHeartbeat.signal > 0 && !p.hasUnprovenLateTap
+        }
+        XCTAssertTrue(fed, "the tap on the playing item was never fed")
+        // A mix set on a sounding item pauses it briefly, then it goes on from the same spot. On the
+        // iOS 26 simulator (2026-12-03) the clock stood still about 0.3 s with the player still
+        // .playing; a no-attach control didn't pause. Never back, never a restart from the top.
+        await settle(1.0)
+        let clockAfter = p.currentPositionSeconds ?? 0
+        let wall = Date().timeIntervalSince(wallAtTap)
+        XCTAssertFalse(wentBack, "the clock went back at the attach")
+        XCTAssertGreaterThan(clockAfter, (clockAtTap ?? 0) + 0.3, "it goes on after the attach")
+        XCTAssertLessThan(wall - (clockAfter - (clockAtTap ?? 0)), 1.0,
+                          "more than a short pause at the attach")
+        XCTAssertEqual(p.renderHeartbeat.prepares, 1, "one prepare: the tap went on once")
+    }
+
+    func testTheTapGoesOnAsTheItemBecomesReady() async throws {
+        // The usual case, with the app's own looks: the tap is on by the time the sound starts, or
+        // within a moment of it, not a second into the voice.
+        let p = makePlayer()
+        defer { p.stop() }
+        p.play(url: fileURL.absoluteString, id: "r-\(UUID().uuidString)", title: "Ready", resume: false)
+        let item = try XCTUnwrap(p.currentItem)
+        var clockAtTap: Double?
+        let tapped = await waitUntil(8) {
+            if item.audioMix != nil, clockAtTap == nil { clockAtTap = p.currentPositionSeconds ?? 0 }
+            return clockAtTap != nil
+        }
+        XCTAssertTrue(tapped)
+        XCTAssertLessThan(clockAtTap ?? 99, 0.5, "the early looks should catch the item as it becomes ready")
+        let fed = await waitUntil(4) { p.renderHeartbeat.signal > 0 && !p.hasUnprovenLateTap }
+        XCTAssertTrue(fed)
+    }
+
+    func testANewLoadNeverTapsTheItemItReplaced() async throws {
+        let p = makePlayer()
+        defer { p.stop() }
+        var lateAttaches = 0
+        p.onLimiterAttachedLate = { lateAttaches += 1 }
+        p.lateAttachLookOverride = 0.5                // A's second look comes well after the switch
+        p.play(url: fileURL.absoluteString, id: "a-\(UUID().uuidString)", title: "A", resume: false)
+        let a = try XCTUnwrap(p.currentItem)
+        // A's load is in and its late wait has begun (it can't know the track this soon).
+        let inA = await waitUntil { p.hasPlayer && !p.isLoadingItem }
+        XCTAssertTrue(inA)
+        XCTAssertNil(a.audioMix)
+
+        p.play(url: fileURL.absoluteString, id: "b-\(UUID().uuidString)", title: "B", resume: false)
+        let b = try XCTUnwrap(p.currentItem)
+        let bTapped = await waitUntil(8) { b.audioMix != nil }
+        XCTAssertTrue(bTapped, "the new item gets its own late tap")
+        await settle(1.5)                             // past A's next look, had it still been waiting
+        XCTAssertNil(a.audioMix, "the replaced item must never get a tap")
+        XCTAssertEqual(lateAttaches, 1)
+    }
+
+    func testAStopDoesNotEndTheWait() async throws {
+        // The item stays loaded after the timer's stop: a later play of it should be softened too.
+        let p = makePlayer()
+        var said: [String] = []
+        p.onLimiterUnavailable = { said.append("off") }
+        p.onLimiterAttachedLate = { said.append("on late") }
+        p.play(url: fileURL.absoluteString, id: "s-\(UUID().uuidString)", title: "Stopped", resume: false)
+        let item = try XCTUnwrap(p.currentItem)
+        p.stop()                                      // inside the load: it lands held, paused
+        let tapped = await waitUntil(8) { item.audioMix != nil }
+        XCTAssertTrue(tapped, "the held item still gets its tap")
+        XCTAssertEqual(said, ["off", "on late"])
+        XCTAssertLessThan(p.currentPositionSeconds ?? 0, 0.3, "a tap going on doesn't start it")
+
+        p.resume()                                    // and a later play goes through the tap
+        let fed = await waitUntil(6) { p.renderHeartbeat.signal > 0 && !p.hasUnprovenLateTap }
+        XCTAssertTrue(fed)
+        p.stop()
+    }
+
+    func testPastTheCapTheStreamPlaysOnWithoutTheTap() async throws {
+        let p = makePlayer()
+        defer { p.stop() }
+        p.lateAttachCapSeconds = 0
+        var said: [String] = []
+        p.onLimiterUnavailable = { said.append("off") }
+        p.onLimiterAttachedLate = { said.append("on late") }
+        p.play(url: fileURL.absoluteString, id: "c-\(UUID().uuidString)", title: "Capped", resume: false)
+        let item = try XCTUnwrap(p.currentItem)
+        let playing = await waitUntil { (p.currentPositionSeconds ?? 0) > 1.5 }
+        XCTAssertTrue(playing, "it plays, untapped")
+        XCTAssertNil(item.audioMix)
+        XCTAssertEqual(said, ["off"])
+        XCTAssertEqual(p.renderHeartbeat.pulls, 0, "no tap, nothing through one")
+    }
+}
+

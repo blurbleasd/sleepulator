@@ -762,6 +762,10 @@ final class AudioEngine: ObservableObject {
         podPlayer.onLimiterUnavailable = { [weak self] in
             DispatchQueue.main.async { self?.handleLimiterUnavailable() }
         }
+        // The same queue as the miss, so a late attach is always heard after the miss it answers.
+        podPlayer.onLimiterAttachedLate = { [weak self] in
+            DispatchQueue.main.async { self?.handleLimiterAttachedLate() }
+        }
         
         podPlayer.onQueueAdvance = { [weak self] finishedEpId, didFinish in
             DispatchQueue.main.async { self?.episodeDidEnd(finishedEpId, didFinish: didFinish) }
@@ -1113,6 +1117,12 @@ final class AudioEngine: ObservableObject {
     func handleLimiterUnavailable() {
         guard podPlayer.nightLimiterEnabled else { return }
         limiterOffForStream = true
+    }
+
+    /// The tap that missed its window went on late (`LateLimiterAttach`): the stream is softened
+    /// after all, so the full player's "off" line goes.
+    func handleLimiterAttachedLate() {
+        limiterOffForStream = false
     }
 
     /// Try the loaded episode again after it failed. The failure kept it queued (not marked
