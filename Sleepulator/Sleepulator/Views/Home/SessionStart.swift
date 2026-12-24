@@ -28,11 +28,12 @@ enum SessionStart {
     /// engine's session-start rule times the night as the mix begins; the timer is started here
     /// only if that didn't (no churn). All night starts no timer. A countdown left running by a
     /// pause is ended first: the session-start rule keeps a running one, so the length just picked
-    /// was ignored and the old deadline stopped the sound.
+    /// was ignored and the old deadline stopped the sound. Even with none running now: it may have
+    /// run out during the on-ramp, and the cancel also forgets that (no 15 minutes over the pick).
     static func resolve(audio: AudioEngine, timedFor minutes: Int?) -> () -> Void {
         let begin = resolve(audio: audio)
         return {
-            if minutes != nil, audio.sleepTimer.timerRemaining > 0 { audio.sleepTimer.cancelTimer() }
+            if minutes != nil { audio.sleepTimer.cancelTimer() }
             begin()
             if let minutes, audio.sleepTimer.timerRemaining <= 0 { audio.sleepTimer.startSleepTimer(minutes: minutes) }
         }

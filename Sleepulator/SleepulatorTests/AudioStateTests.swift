@@ -3083,6 +3083,15 @@ final class FifteenMoreMinutesTests: XCTestCase {
             SessionStart.resolve(audio: e, timedFor: picked)()
             XCTAssertTrue(e.isAnythingPlaying)
             XCTAssertEqual(e.sleepTimer.timerRemaining, Double(picked) * 60, accuracy: 3)
+
+            // The same, with the old countdown running out during the breathing on-ramp.
+            e.toggleMasterTransport()
+            e.sleepTimer.forgetRunOut()
+            let held = SessionStart.resolve(audio: e, timedFor: picked)
+            runOut(e)
+            XCTAssertTrue(e.sleepTimer.givesMoreMinutes)
+            held()
+            XCTAssertEqual(e.sleepTimer.timerRemaining, Double(picked) * 60, accuracy: 3)
         }
     }
 
@@ -5103,23 +5112,25 @@ final class PodcastLoadHoldTests: XCTestCase {
             for paused in [false, true] {
                 let e = sleepEngine(nightMinutes: 45)
                 defer { e.stopAll() }
-                let clock = Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: Date())!
+                var clock = Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: Date())!
                 e.sleepTimer.now = { clock }
                 e.sleepTimer.ambientTailFn = { 15 * 60 }
                 e.noiseOn = true
                 e.loadPodcast(fileURL.absoluteString, id: "tail-\(UUID().uuidString)", resume: false)
                 let up = await waitUntil { e.isPodPlaying }
                 XCTAssertTrue(up)
+                clock += 40 * 60                                      // a night well along
                 e.sleepTimer.startSleepTimer(minutes: 0)
                 e.sleepTimer.handleTick(at: Date().addingTimeInterval(1))
                 XCTAssertTrue(e.sleepTimer.inTail)
                 let quiet = await waitUntil { !e.isPodPlaying }
                 XCTAssertTrue(quiet)
                 let night = e.sleepTimer.nightProgress
+                XCTAssertGreaterThan(night, 0.5)
                 let what = "hour \(hour), paused \(paused)"
                 if paused {
                     e.pauseAll()
-                    let mix = SavedMix(id: "t", name: "t", noiseOn: true, noiseVolume: 0.2, noiseType: e.noiseType.rawValue,
+                    let mix = SavedMix(id: "t", name: "t", noiseOn: true, noiseVolume: 0.2, noiseType: e.noiseType,
                                        binauralOn: false, binVolume: 0.2, binauralPreset: e.binauralPreset, podVolume: 0.2,
                                        podcastUrl: fileURL.absoluteString, podcastId: "tail-again")
                     e.resumeMix(mix)                                  // Home's Play
