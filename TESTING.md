@@ -1457,6 +1457,8 @@ podcast and a sound playing. Set 5 min timers from the timer sheet (that sets th
    hour and then Play still gives 15 (iOS may have ended the app).
 
 ### AH. The whole mix from the lock screen's Play (added 2026-12-24, unit-tested only)
+On the phone since 2026-12-24 23:00 EST: a Debug build of `4c15685` (`claude/lock-screen-play-mix`).
+
 After the night's timer has run out, Play on the lock screen or the earbuds brings back the
 background sounds as well as the podcast, for §AG's 15 minutes. Same hours as §AG (18:00 to 05:00).
 Do §AG first. Log line: `remote play after the timer: the bed comes back too`.
