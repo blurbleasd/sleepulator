@@ -5428,6 +5428,141 @@ final class PodcastLoadHoldTests: XCTestCase {
         }
     }
 
+    /// Value: protects=a Play after the night's timer starts quietly and rises over 30 s, bed and
+    /// podcast each from their own start, and no other Play does; fails_when=a start reaches full
+    /// level at once, or a quiet one stays quiet; seam=the fade callbacks, the bed's rendered fade;
+    /// no_claim=how it sounds, or a locked phone's ticks (TESTING §AJ)
+    func testAPlayAfterTheTimerStartsQuietlyAndRises() async {
+        final class Levels { var pod = 1.0, bed = 1.0 }
+        func watch(_ e: AudioEngine) -> Levels {
+            let levels = Levels(), t = e.sleepTimer
+            let pod = t.updateFadeMultFn, bed = t.updateBedFadeFn
+            t.updateFadeMultFn = { levels.pod = $0; pod?($0) }
+            t.updateBedFadeFn = { levels.bed = $0; bed?($0) }
+            return levels
+        }
+        let quiet = AudioMath.gentleStartLevel
+
+        let (e, _) = await night(hour: 4)
+        defer { e.stopAll() }
+        let levels = watch(e)
+        e.noiseOn = true
+        XCTAssertEqual(levels.bed, 1)
+        await runOut(e)
+        XCTAssertTrue(e.podPlayer.remotePlay())
+        XCTAssertEqual(levels.bed, quiet, accuracy: 0.05)
+        XCTAssertLessThan(e.generativeEngineForTesting.renderedFadeForTesting, 0.25, "the bed's first buffers are quiet too")
+        let playing = await waitUntil { e.isPodPlaying }
+        XCTAssertTrue(playing)
+        XCTAssertLessThan(levels.pod, 0.2)
+        let start = e.podPlayer.currentPositionSeconds ?? 0
+        let moving = await waitUntil { (e.podPlayer.currentPositionSeconds ?? 0) > start + 1.2 }
+        XCTAssertTrue(moving)                                  // its clock has ticked: the rise began
+        let now = Date()
+        e.sleepTimer.handleTick(at: now.addingTimeInterval(15))
+        XCTAssertEqual(levels.pod, 0.32, accuracy: 0.1)
+        e.sleepTimer.handleTick(at: now.addingTimeInterval(40))
+        XCTAssertEqual(levels.pod, 1)
+        XCTAssertEqual(levels.bed, 1)
+        e.podPlayer.pause()                                    // in the podcast's first seconds
+        let paused = await waitUntil { !e.isPodPlaying }
+        XCTAssertTrue(paused)
+        e.sleepTimer.handleTick(at: now.addingTimeInterval(40))
+        XCTAssertEqual(levels.pod, quiet, accuracy: 0.001, "the next Play rises again")
+        XCTAssertEqual(levels.bed, 1, "the bed plays on")
+
+        // A podcast alone.
+        let (alone, _) = await night(hour: 4)
+        defer { alone.stopAll() }
+        let l = watch(alone)
+        await runOut(alone)
+        XCTAssertTrue(alone.podPlayer.remotePlay())
+        XCTAssertEqual(l.pod, quiet, accuracy: 0.05, "quiet before the player says it plays")
+        let up = await waitUntil { alone.isPodPlaying }
+        XCTAssertTrue(up)
+        let from = alone.podPlayer.currentPositionSeconds ?? 0
+        let on = await waitUntil { (alone.podPlayer.currentPositionSeconds ?? 0) > from + 1.2 }
+        XCTAssertTrue(on)
+        alone.sleepTimer.handleTick(at: Date().addingTimeInterval(31))
+        XCTAssertEqual(l.pod, 1)
+
+        // From 05:00 it's a new session, at its usual level.
+        await runOut(alone)
+        alone.sleepTimer.now = { Calendar.current.date(bySettingHour: 6, minute: 0, second: 0, of: Date())! }
+        XCTAssertTrue(alone.podPlayer.remotePlay())
+        XCTAssertEqual(l.pod, 1)
+    }
+
+    /// A new run renders silence at full fade for its first 0.7 s: Resume from the widget lands there.
+    func testABedStartedAsTheAppLaunchesIsQuietToo() throws {
+        let e = sleepEngine(nightMinutes: 45)
+        defer { e.stopAll() }
+        e.sleepTimer.cards = FakeSleepTimerCards()
+        e.sleepTimer.now = { Calendar.current.date(bySettingHour: 4, minute: 0, second: 0, of: Date())! }
+        e.sleepTimer.startSleepTimer(minutes: 0)
+        e.sleepTimer.handleTick(at: Date().addingTimeInterval(1))
+        let gen = e.generativeEngineForTesting
+        gen.resumeIfNeeded()
+        try XCTSkipUnless(gen.isRunning, "AVAudioEngine can't start here (no audio output)")
+        e.noiseOn = true
+        XCTAssertTrue(gen.isRunning)
+        XCTAssertLessThan(gen.renderedFadeForTesting, 0.25)
+    }
+
+    func testAGentleStartNeverLowersASoundingBedOrStaysQuiet() {
+        XCTAssertEqual(AudioMath.gentleStart(elapsed: 0), 0.1, accuracy: 0.001)
+        XCTAssertEqual(AudioMath.gentleStart(elapsed: 15), 0.316, accuracy: 0.001)
+        XCTAssertEqual(AudioMath.gentleStart(elapsed: 30), 1)
+        XCTAssertEqual(AudioMath.gentleStart(elapsed: -3600), 1, "a clock set back")
+        XCTAssertEqual(AudioMath.gentleStart(elapsed: 0, from: 1), 1)
+        XCTAssertEqual(AudioMath.gentleStart(elapsed: 0, from: 0.5), 0.5, accuracy: 0.001)
+
+        let svc = SleepTimerService()
+        svc.cards = FakeSleepTimerCards()
+        svc.now = { Calendar.current.date(bySettingHour: 2, minute: 0, second: 0, of: Date())! }
+        var bed = 0.0, pod = 0.0
+        svc.updateBedFadeFn = { bed = $0 }
+        svc.updateFadeMultFn = { pod = $0 }
+        svc.startSleepTimer(minutes: 15, allowsTail: false, risingFrom: 1)   // Play while the sounds go on
+        XCTAssertEqual(bed, 1)
+        XCTAssertEqual(pod, 0.1, accuracy: 0.001)
+        svc.handleTick(at: Date().addingTimeInterval(60))
+        XCTAssertEqual(pod, 0.1, accuracy: 0.001, "held quiet while a slow stream loads")
+        svc.podcastIsSounding()
+        svc.risePaused(everything: true)                                    // paused mid-rise
+        svc.handleTick(at: Date().addingTimeInterval(60))
+        XCTAssertEqual(pod, 0.1, accuracy: 0.001, "it starts over with the next Play")
+        XCTAssertEqual(bed, 1, "nothing to repeat")
+        svc.riseResumed()
+        svc.podcastIsSounding()
+        svc.bumpTimer()                                                     // "+15m" doesn't jump it
+        XCTAssertLessThan(pod, 0.2)
+        svc.handleTick(at: Date().addingTimeInterval(31))
+        XCTAssertEqual(pod, 1)
+        svc.risePaused(everything: true, at: Date().addingTimeInterval(32))
+        XCTAssertEqual(pod, 1, "a finished rise isn't repeated")
+        svc.cancelTimer()
+
+        svc.startSleepTimer(minutes: 15, allowsTail: false, risingFrom: 0.1)
+        svc.risePaused(everything: true)
+        XCTAssertTrue(svc.bedRiseWaits)
+        svc.handleTick(at: Date().addingTimeInterval(60))
+        XCTAssertEqual(bed, 0.1, accuracy: 0.001)
+        svc.riseResumed()
+        svc.handleTick(at: Date().addingTimeInterval(31))
+        XCTAssertEqual(bed, 1)
+        svc.cancelTimer()
+
+        // A quiet start whose load never landed is taken back when the person picks a length.
+        svc.startSleepTimer(minutes: 0)
+        svc.handleTick(at: Date().addingTimeInterval(1))
+        XCTAssertTrue(svc.prepareGentleStart())
+        XCTAssertEqual(pod, 0.1, accuracy: 0.001)
+        svc.forgetRunOut()
+        XCTAssertEqual(pod, 1)
+        XCTAssertFalse(svc.prepareGentleStart(), "no timer ran out")
+    }
+
     /// Value: protects=Pause on the lock screen stops the sounds once the podcast has ended, and the
     /// next Play brings the mix back for 15 minutes; fails_when=the press stops at the podcast player,
     /// already paused; seam=none; no_claim=which button iOS shows then (TESTING §AI)

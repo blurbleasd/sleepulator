@@ -258,7 +258,14 @@ final class SleepTimerService: ObservableObject {
     func lengthOnPlay(ring: Double) -> Double { givesMoreMinutes ? Double(SessionGuards.moreMinutes) : ring }
 
     /// The next Play goes by the ring: a person just picked a length, or a session took this one.
-    func forgetRunOut() { ranOutAt = nil }
+    func forgetRunOut() {
+        ranOutAt = nil
+        // Quiet for a Play that got no 15-minute timer (its load failed, then a length was picked).
+        if kind == .none, rise != nil {
+            rise = nil
+            setFades(podcast: 1, bed: 1)
+        }
+    }
 
     /// A person pressed Play. If the timer's deadline passed while the sound was paused (earbuds
     /// out, the app asleep), close that timer first, ended at its deadline, without stopping
@@ -362,11 +369,73 @@ final class SleepTimerService: ObservableObject {
         return allowsTail && ambientTailFn() > 0 && tailEligibleFn() ? lastBedFade : mult
     }
 
-    private func setFades(podcast: Double, bed: Double) {
+    /// `at` is the tick's own time.
+    private func setFades(podcast: Double, bed: Double, at time: Date = Date()) {
         lastFadeMult = podcast
         lastBedFade = bed
-        updateFadeMultFn?(podcast)
-        updateBedFadeFn?(bed)
+        updateFadeMultFn?(podcast * (rise?.podcastLevel(at: time) ?? 1))
+        updateBedFadeFn?(bed * (rise?.bedLevel(at: time) ?? 1))
+    }
+
+    // MARK: The gentle restart
+    /// A Play after the night's timer starts quietly and rises over 30 s (`AudioMath.gentleStart`):
+    /// in a silent room at night the usual level, back in under half a second, was a shock. It rides
+    /// on the 15-minute timer's ticks, on top of its fade. The bed and the podcast each rise from
+    /// when they start: an episode can take many seconds to load.
+    private struct Rise {
+        var bedFrom = AudioMath.gentleStartLevel
+        /// Nil while paused mid-rise: held at the quiet level until it starts again.
+        var bedStart: Date? = Date()
+        var podcastStart: Date?
+        func bedLevel(at time: Date) -> Double {
+            bedStart.map { AudioMath.gentleStart(elapsed: time.timeIntervalSince($0), from: bedFrom) } ?? bedFrom
+        }
+        func podcastLevel(at time: Date) -> Double {
+            podcastStart.map { AudioMath.gentleStart(elapsed: time.timeIntervalSince($0)) } ?? AudioMath.gentleStartLevel
+        }
+    }
+    private var rise: Rise?
+
+    /// The bed's level in the timer's own fade, read before a Play ends the tail.
+    var bedLevel: Double { lastBedFade }
+
+    /// Sound is about to start from rest: if this Play gets the 15 more minutes, it starts at the
+    /// quiet level from its first sample, before its timer exists (that waits for the session edge).
+    /// True if it will rise. `forgetRunOut` takes it back if no such timer follows.
+    @discardableResult
+    func prepareGentleStart() -> Bool {
+        guard kind == .none, givesMoreMinutes else { return false }
+        rise = Rise()
+        setFades(podcast: 1, bed: 1)
+        return true
+    }
+
+    /// Paused before the rise was done: it starts over with the next Play, which would otherwise come
+    /// back at full level. `everything` is false when only the podcast paused and the bed plays on.
+    func risePaused(everything: Bool, at now: Date = Date()) {
+        guard kind != .none, let r = rise else { return }
+        if r.podcastLevel(at: now) < 1 { rise?.podcastStart = nil }
+        if everything, r.bedLevel(at: now) < 1 {
+            rise?.bedStart = nil
+            rise?.bedFrom = AudioMath.gentleStartLevel
+        }
+        setFades(podcast: lastFadeMult, bed: lastBedFade, at: now)
+    }
+
+    /// The bed waits at the quiet level, paused mid-rise.
+    var bedRiseWaits: Bool { kind != .none && rise != nil && rise?.bedStart == nil }
+
+    /// Sound is back after a pause: a waiting bed rises again.
+    func riseResumed() {
+        if bedRiseWaits { rise?.bedStart = Date() }
+    }
+
+    /// The podcast really plays: its rise starts at the first of these, and until then it is held at
+    /// the quiet level. Counted from the press, a slow stream or a rebuilt player used the rise up
+    /// in silence and came in loud. A pause and Play later in the 15 minutes don't repeat it.
+    func podcastIsSounding() {
+        guard kind != .none, rise != nil, rise?.podcastStart == nil else { return }
+        rise?.podcastStart = Date()
     }
 
     /// Phase 1 → 2 of the terminal stop: silence the podcast, extend the deadline by the tail,
@@ -402,7 +471,8 @@ final class SleepTimerService: ObservableObject {
     /// False for a "15 more minutes" timer: it fades out and stops, with no ambient tail.
     private var allowsTail = true
 
-    func startSleepTimer(minutes: Int, allowsTail: Bool = true) {
+    /// `risingFrom`: the bed's level to rise from, for a Play after the night's timer (`Rise`).
+    func startSleepTimer(minutes: Int, allowsTail: Bool = true, risingFrom: Double? = nil) {
         let base = nightProgress
         cancelTimer()
         self.allowsTail = allowsTail
@@ -413,6 +483,7 @@ final class SleepTimerService: ObservableObject {
         didFire = false
         self.timerRemaining = Double(minutes) * 60
         self.timerTotal = Double(minutes) * 60
+        rise = risingFrom.map { Rise(bedFrom: $0) }
         setFades(podcast: 1, bed: 1)
 
         backstop.schedule(after: Double(minutes) * 60)
@@ -581,10 +652,10 @@ final class SleepTimerService: ObservableObject {
         // `tailStartMult`, then fades over the last ten minutes as any night's end does.
         if self.inTail {
             let fade = Double(AudioMath.getFadeMultiplier(timerRemaining: remaining, fadeDuration: min(600, self.tailDuration)))
-            self.setFades(podcast: self.lastFadeMult, bed: self.tailStartMult * fade)
+            self.setFades(podcast: self.lastFadeMult, bed: self.tailStartMult * fade, at: now)
         } else {
             let mult = Double(AudioMath.getFadeMultiplier(timerRemaining: remaining))
-            self.setFades(podcast: mult, bed: self.bedFade(at: mult))
+            self.setFades(podcast: mult, bed: self.bedFade(at: mult), at: now)
         }
     }
 
@@ -629,6 +700,7 @@ final class SleepTimerService: ObservableObject {
         timerRemaining = 0
         inTail = false
         tailStartMult = 1.0
+        rise = nil
         // Tear down the out-of-process net too: the in-process stop fired, or the user/mode
         // switch cancelled the timer. (Also fires on the terminal stop, which calls this.)
         backstop.cancel()

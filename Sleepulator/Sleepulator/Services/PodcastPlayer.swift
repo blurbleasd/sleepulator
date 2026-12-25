@@ -458,6 +458,10 @@ final class PodcastPlayer: NSObject {
     /// night's timer the owner brings the bed back here. True means the press is dealt with (there
     /// was no episode to resume); false lets the podcast resume as usual.
     var onRemotePlay: (() -> Bool)?
+    /// The podcast is about to sound, before its level is applied: the owner may start it quietly.
+    var onWillSound: (() -> Void)?
+    /// The podcast's clock ticked while it really plays: not loading, and not waiting on a slow stream.
+    var onSounding: (() -> Void)?
     /// The same for Pause: true when the owner paused what was playing instead of the podcast.
     var onRemotePause: (() -> Bool)?
     
@@ -863,6 +867,7 @@ final class PodcastPlayer: NSObject {
                     // old item would otherwise record under the new episode's id and poison its
                     // resume-seek. backgroundTick stays outside this guard (sleep-timer keep-alive).
                     if !self.isLoadingItem, let epId = self.currentId {
+                        if self.player?.timeControlStatus == .playing { self.onSounding?() }
                         self.cachedPositions?[epId] = time.seconds
 
                         if let item = self.currentItem {
@@ -1013,6 +1018,7 @@ final class PodcastPlayer: NSObject {
 
         onResume?()                      // a resume is a "keep listening" signal — let the owner
                                          // lift a sleep-timer tail whose fade would mute this play
+        onWillSound?()
         // One line per resume for the exported trail: if a podcast is ever silent again, this says
         // whether the level, the route, or the pipeline (the tap's counters, `tapTrail`) was the
         // problem.
@@ -1083,6 +1089,7 @@ final class PodcastPlayer: NSObject {
     /// playing inaudibly ("volume muting on next use after the timer runs out"). The audio thread
     /// is alive whenever audio renders, so driving the fade there cannot be starved.
     private func beginFadeIn() {
+        onWillSound?()
         applyVolumeToStates()            // make sure the target is current first
         stateLock.lock()
         for state in activeLimiterStates { state.pointee.volume = 0 }

@@ -238,6 +238,12 @@ code a rule protects. If the two disagree, this file wins.
     it, so a lock after the stop keeps Last Night's sounds. A run that has played nothing saves none.
   - The Ends page's Play ends a countdown a pause left running first (`SessionStart`), so the length
     just picked wins.
+- **That Play starts quietly.** A Play that gets the 15 more minutes begins at -20 dB and rises over
+  30 s (`AudioMath.gentleStart`, `SleepTimerService.Rise`), the bed from its start, the podcast from its first
+  real playback (`onSounding`; held quiet while a stream loads); never 0, so a starved tick leaves it soft, not silent. It multiplies the timer's fade on its
+  way out (`setFades`), any cancel clears it, and a pause mid-rise starts it over (`risePaused`). It is set before the first sample: `bedWillSound`
+  ahead of `syncGenEngine`, `PodcastPlayer.onWillSound` ahead of the level. The bed's render state is
+  reset only while the engine is paused (`prepareQuietStart`; `bedWillSound` pauses it first). A bed already sounding is never lowered.
 - **The podcast and the bed fade apart when an ambient tail follows.** `SleepTimerService.setFades`:
   the podcast fades over the timer's last ten minutes; the bed holds (`bedFade`), then fades over the
   tail's last ten. The bed is held, never raised: a tail chosen mid-fade keeps the level reached. With

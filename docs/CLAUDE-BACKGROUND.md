@@ -175,6 +175,9 @@ Why the rules:
 - **The night ring:** All night (0) is the default so an update never starts timing anyone out.
   Resume, interruption and stall keep the running night. "Play & start timer" exists so a
   countdown never runs over silence.
+- **The quiet start:** a Play after the timer, in the middle of the night, came back very loud. The phone's
+  volume isn't logged, so an earbud swipe may have done part of it, but the app also went from silence
+  to its full level in under half a second, in a quiet room.
 - **The two fades:** one fade used to serve both, and the tail went down from where it ended, so an
   hour of "keep sounds going" began at 3% and read as silence (device, 2026-12-24). An episode merely
   left loaded also earned a sounds-only night a tail; at 3% nobody heard it, at full level it would

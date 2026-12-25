@@ -41,6 +41,18 @@ public struct AudioMath {
         return seconds < snapWithin ? 0 : seconds
     }
 
+    /// The level a night-time restart begins at: -20 dB, quiet but heard. Never 0: if the ticks that
+    /// raise it were ever starved, the sound would be soft, not missing.
+    static let gentleStartLevel = 0.1
+    static let gentleStartSeconds = 30.0
+
+    /// How loud a restart is `elapsed` seconds in: from `from` up to 1 over 30 s, in equal steps of
+    /// loudness (dB). A clock set back counts as done.
+    static func gentleStart(elapsed: Double, from: Double = gentleStartLevel) -> Double {
+        guard elapsed > -5, elapsed < gentleStartSeconds, from > 0, from < 1 else { return 1 }
+        return pow(from, 1 - max(0, elapsed) / gentleStartSeconds)
+    }
+
     public static func getFadeMultiplier(timerRemaining: Double, fadeDuration: Double = 600.0) -> Float {
         if timerRemaining <= 0 {
             return 0.0   // hard stop fires here; fully silent

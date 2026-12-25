@@ -1493,6 +1493,21 @@ inside the fade from its start. Podcast and sounds, tail at +15 min.
    the app at full level, and it wasn't heard until the headphones were out. If it happens, note the
    time, pause and Play once with the headphones still in, then export the log.
 
+### AJ. A quiet start after the night's timer (added 2026-12-25, unit-tested only)
+On the phone since 2026-12-25 11:26 EST: a Debug build of `08f9bc8` (`claude/lock-screen-play-mix`).
+A Play that gets the 15 more minutes starts quietly (-20 dB) and rises to the usual level over about
+30 seconds. Use a 15 min timer between 18:00 and 05:00, with podcast and sounds, and the "Keep sounds
+going" choice off so that everything stops.
+1. **Locked.** After the stop, wait a minute, then Play on the lock screen: ✅ both start quietly and
+   rise smoothly, with no loud first moment, and reach the usual level in about 30 s.
+2. **Podcast only, then sounds only.** ✅ The same.
+3. **Pause and Play within the 15 minutes.** Once at the usual level: ✅ back at it. In the first
+   30 s: ✅ the rise starts again.
+4. **Play in the extra time** ("Keep sounds going" on): ✅ the sounds stay as they are, the podcast
+   rises over them.
+5. **An ordinary Play** (by day, or at bedtime): ✅ starts as before.
+The phone's own volume is not the app's: note it if a start is loud anyway.
+
 ## Quick release checklist
 
 - [ ] ⌘U unit tests pass
