@@ -1474,6 +1474,7 @@ Do §AG first. Log line: `remote play after the timer: the bed comes back too`.
    again: ✅ Home's rows still name the sounds, and Play brings them back.
 
 ### AI. The sounds stay up after the podcast (added 2026-12-25, unit-tested only)
+On the phone since 2026-12-25 10:52 EST: a Debug build of `ce2aabb` (`claude/lock-screen-play-mix`).
 With "Keep sounds going after the podcast stops" set, only the podcast fades out at the timer's end.
 The sounds hold their level, then fade over the last ten minutes of the extra time. Before this they
 faded with the podcast, so the extra time started at about 3%. Use a 15 min timer: a 5 min one is
