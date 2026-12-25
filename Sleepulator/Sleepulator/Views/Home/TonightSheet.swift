@@ -450,6 +450,10 @@ struct TonightEndsPage: View {
         NightRingMath.locked(remaining: sleepTimer.timerRemaining, inTail: sleepTimer.inTail,
                              endOfEpisode: sleepTimer.isEndOfEpisode)
     }
+    @AppStorage("ambientTailMinutes") private var ambientTailMinutes = 0
+    private var tailFollows: Bool {
+        ambientTailMinutes > 0 && !sleepTimer.skipsTail && SessionStart.hasPodcastAndSounds(audio)
+    }
     private var canBump: Bool {
         sleepTimer.timerRemaining > 0 && !sleepTimer.isEndOfEpisode && !sleepTimer.inTail
     }
@@ -484,13 +488,17 @@ struct TonightEndsPage: View {
 
             if locked {
                 Text(sleepTimer.inTail
-                     ? "Your sounds are easing out after the podcast. The night ends when they do."
+                     ? "The podcast has stopped. Your sounds carry on, then fade out at the end."
+                     : tailFollows ? "The podcast is fading out now. Your sounds carry on after it."
                      : "Tonight is fading out now. Its length stays put so the sound doesn't jump back up.")
                     .font(.app(.footnote))
                     .foregroundColor(pal.dim)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, UI.xxl)
+                // Not the length: this can still change without a jump in the sound.
+                AmbientTailChoice(audio: audio, sleepTimer: sleepTimer, pal: pal, allNight: false, embedded: true)
+                    .padding(.bottom, UI.lg)
             } else {
                 TimerSelectionSheet(audio: audio, isPresented: $isPresented, pal: pal,
                                     playAndStart: playAndStart, embedded: true, onChoice: onChoice)

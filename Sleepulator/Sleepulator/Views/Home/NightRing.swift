@@ -236,7 +236,7 @@ struct NightRing: View {
         .accessibilityElement()
         .accessibilityLabel("Sleep timer")   // the sheet's name for the same setting
         .accessibilityValue(spokenValue)
-        .accessibilityHint(locked ? "Locked while the night fades out."
+        .accessibilityHint(locked ? "Locked until the timer ends."
                                   : !adjustable ? "Set it on the Ends page."
                                   : sleepTimer.givesMoreMinutes ? "Swipe up or down to change. Play gives 15 more minutes."
                                   : "Swipe up or down to change. Play uses this length.")
@@ -399,7 +399,7 @@ struct NightLine: View {
 
     static func timerText(remaining: TimeInterval, inTail: Bool, endOfEpisode: Bool,
                           playing: Bool, lengthMinutes: Double) -> String {
-        if inTail { return "Sounds easing out" }
+        if inTail { return "Sounds only · \(Int((remaining / 60).rounded(.up)))m left" }
         if remaining > 0 {
             return endOfEpisode ? "Ends with the episode" : "\(Int((remaining / 60).rounded(.up)))m left"
         }

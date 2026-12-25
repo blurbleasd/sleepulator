@@ -240,7 +240,8 @@ It is the player and the place to choose tonight's episode.
   the choices, the fader and the single commit button.
 - Choices: All night, 15, 30, 45, 60, and "After this episode" when an episode is playing (today's
   "Stop after this episode", same rule for when it's offered).
-- The "sounds carry on after the podcast" choice stays, with today's rule for when it shows.
+- The "sounds carry on after the podcast" choice always shows (since 2026-12-25), with a line for when
+  it doesn't apply. It hid until an episode was loaded, so it looked removed after every relaunch.
 - "+15 min" shows whenever a timer is running, not only in the last two minutes.
 - The commit button never reads "Done". With nothing to change it isn't shown.
 - During the final fade the ring stays locked; this page says why, with "+15 min" beside it.

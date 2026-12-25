@@ -156,7 +156,11 @@ code a rule protects. If the two disagree, this file wins.
   clips at -3 dBFS: the ceiling alone took nothing off a loud ad, which is dense, not peaky (the
   offline run is in `NightLeveler`'s doc comment). A tap that can't attach fails open
   (`PodcastPlayer.onLimiterUnavailable` → `AudioEngine.limiterOffForStream`): one dim line in the
-  full player, only with the limiter on, never a `playbackNote`.
+  full player, only with the limiter on, never a `playbackNote`. One that only missed the 6 s
+  window goes on late (`LateLimiterAttach`): looked for every 50 ms while the item loads, then
+  once a second, for up to 3 min of waiting (the app asleep doesn't count); put on the item only while it is `currentItem`, at the stream's
+  level when it's already sounding (a mix set mid-sound pauses the item ~0.3 s); the watchdog
+  waits for its first buffer, and one never fed comes off again (`LateTapProof`).
 - **The podcast `AVPlayer` is disposable.** Every item carries the limiter tap (volume and the
   sleep fade live there even with the limiter off). `PodcastPlayer` rebuilds the AVPlayer on item
   failure, media-services reset, or its tap-heartbeat watchdog. Never reintroduce one AVPlayer for
@@ -227,8 +231,27 @@ code a rule protects. If the two disagree, this file wins.
     stay silent.
   - A podcast start goes through `readyForPodcastPlay()`, which also ends the ambient tail and times
     the Play by the same rule: cancelling the tail alone left the sound on all night.
+  - The lock screen's and the earbuds' Play (`PodcastPlayer.remotePlay`/`remoteToggle` →
+    `AudioEngine.remotePlay`) also brings back the bed in that window only: at any other time it is
+    the podcast alone. The bed is the last session's (`currentBed`): `pauseAll` and `stopAll` clear
+    the switches without forgetting it, a new session replaces it, and `saveLastMix` at rest saves
+    it, so a lock after the stop keeps Last Night's sounds. A run that has played nothing saves none.
   - The Ends page's Play ends a countdown a pause left running first (`SessionStart`), so the length
     just picked wins.
+- **That Play starts quietly.** A Play that gets the 15 more minutes begins at -20 dB and rises over
+  30 s (`AudioMath.gentleStart`, `SleepTimerService.Rise`), the bed from its start, the podcast from its first
+  real playback (`onSounding`; held quiet while a stream loads); never 0, so a starved tick leaves it soft, not silent. It multiplies the timer's fade on its
+  way out (`setFades`), any cancel clears it, and a pause mid-rise starts it over (`risePaused`). It is set before the first sample: `bedWillSound`
+  ahead of `syncGenEngine`, `PodcastPlayer.onWillSound` ahead of the level. The bed's render state is
+  reset only while the engine is paused (`prepareQuietStart`; `bedWillSound` pauses it first). A bed already sounding is never lowered.
+- **The podcast and the bed fade apart when an ambient tail follows.** `SleepTimerService.setFades`:
+  the podcast fades over the timer's last ten minutes; the bed holds (`bedFade`), then fades over the
+  tail's last ten. The bed is held, never raised: a tail chosen mid-fade keeps the level reached. With
+  no tail to come (none set, no podcast in the session, the 15 more minutes) both fade together. The
+  tail needs a podcast that played in this session (`AudioEngine.podcastInSession`), not one merely
+  loaded. In the tail a remote Pause, or the earbuds' one button, pauses the bed
+  (`AudioEngine.remotePause`), and the next Play brings the mix back at any hour. The Ends page always
+  shows the tail choice, with `TimerCopy.tailNote` for when it doesn't apply.
 - **All night gets a night too.** Untimed, `nightProgress` runs on the clock (`UntimedNight`:
   0 → 1 over 45 min from the session's start; a pause under 30 min keeps it, a longer one ends it;
   a switch to Focus ends it). Visual only: the audio fade never reads it. Views that darken with it

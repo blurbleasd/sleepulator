@@ -148,6 +148,22 @@ Why the rules:
   with no limiter. The stream can't play before its track loads anyway, so the longer wait costs
   little. The preload's miss isn't logged (play() attaches again), and a superseded load's
   cancellation isn't logged as a timeout.
+- **The late attach** (`LateLimiterAttach`): the 6 s window still missed on 2026-12-02 at 22:20,
+  and that episode played about 65 minutes through the phone's speaker with no limiter, its
+  volume and the sleep fade stepping on `AVPlayer.volume`. A miss now keeps looking for the track
+  on the playing item (`AVPlayerItem.tracks`, which a playing item knows, rather than one more
+  `loadTracks` await that might not stop when cancelled). A new tap starts silent, which mid-play
+  would dip the voice to nothing and back, so a late one on a sounding stream starts at its level.
+  A tap set on a playing item that is never fed would read to the watchdog as a dead pipeline and
+  rebuild a stream that may be fine, so the watchdog waits for its first buffer
+  (`LateTapProof`). Apple documents setting `audioMix` during playback but says nothing on gaps.
+  On the iOS 26 simulator a mix set on an item already sounding stopped its clock for about
+  0.3 s (still `.playing`), then it went on from the same spot, nothing skipped or repeated; a
+  no-attach control didn't pause. So the wait looks every 50 ms while the item loads, to put the
+  tap on as the item becomes ready, before a slow stream's sound starts, and once a second after.
+  How it sounds on the phone is TESTING.md §3D.5. Found on the way: an asset with no audio track (HLS) used to get a mix with
+  no track, a tap that never runs, which the watchdog would take for a dead pipeline (read from
+  the code, not seen on the phone).
 - **Item-level news:** `.AVPlayerItemDidPlayToEndTime` arrived off main after a Next had swapped
   the next episode in; filed under `currentId`, it marked the NEW episode played and deleted its
   download.
@@ -159,6 +175,14 @@ Why the rules:
 - **The night ring:** All night (0) is the default so an update never starts timing anyone out.
   Resume, interruption and stall keep the running night. "Play & start timer" exists so a
   countdown never runs over silence.
+- **The quiet start:** a Play after the timer, in the middle of the night, came back very loud. The phone's
+  volume isn't logged, so an earbud swipe may have done part of it, but the app also went from silence
+  to its full level in under half a second, in a quiet room.
+- **The two fades:** one fade used to serve both, and the tail went down from where it ended, so an
+  hour of "keep sounds going" began at 3% and read as silence (device, 2026-12-24). An episode merely
+  left loaded also earned a sounds-only night a tail; at 3% nobody heard it, at full level it would
+  have been an extra hour. In the tail the lock screen shows Pause for the bed, and the press went to
+  the podcast player, which was already paused.
 - **All night's night:** scenes darken and still, comets and meteors retire past 0.4, the orb
   calms. With "Moving scenes" off, Night sky, Fireflies, Lamplight and Rain on glass still darken.
   Before `UntimedNight`, All night never darkened.

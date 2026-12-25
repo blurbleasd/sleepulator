@@ -106,8 +106,12 @@ screen or the earbuds, not the glance.
 - A call that ends after the deadline brings nothing back and starts no 15 minutes: nobody pressed
   Play. (The sound used to return for a moment, until the first tick stopped it.)
 - At rest, Home's line reads "15m" while that is what Play gives. The ring stays at its length.
-- Unchanged: Play on the lock screen or the earbuds resumes the podcast only, not a bed the timer
-  stopped, and does nothing on a night with no podcast loaded.
+- Play on the lock screen or the earbuds resumed the podcast only, and did nothing on a night with
+  none. Since 2026-12-24 (`claude/lock-screen-play-mix`, on the phone since that evening, untested there) it also brings back the
+  bed the timer stopped, or a pause had silenced before the deadline, while a Play gets the 15
+  minutes. Before the deadline and from 05:00 it is the podcast alone, as before. With no episode
+  loaded the bed comes back if iOS sends the press (the app publishes no Now Playing then). In a new
+  run of the app it plays Last Night.
 - Starting the podcast while the ambient tail eases out counts as a Play after the timer (added
   later the same day): 15 minutes at full level, or the ring's length by day. It used to cancel the
   timer and run untimed.

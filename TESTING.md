@@ -194,7 +194,7 @@ Install via Xcode onto the device (not the simulator). Then:
 4. **Ambient tail integrity** (2026-07-05, unverified): podcast + bed + a timer with a tail
    configured. ✅ At expiry the podcast stops and the bed carries on; during the tail neither
    the Live Activity nor the in-app "Still awake?" capsule offers "+15m" (the LA subtitle
-   reads "Winding down — ambient only", no truncation on small screens); a bed-only night
+   reads "Sounds only, then stops", no truncation on small screens); a bed-only night
    (no podcast loaded) gets NO tail — the timer stops when set.
 5. **A deadline missed during a pause** (2026-10-12, unverified): a mix only (no tail), a 5 min
    timer. Pause from the lock screen at 3 minutes, lock, wait 5 minutes, then Play from the lock
@@ -223,6 +223,33 @@ alone took nothing off a loud ad in an offline run (unit-tested and simulated on
 4. While Focus is hidden, the choice offers only Off and Always (a phone that had While sleeping
    shows Always). With Focus on: Soften loud moments ▸ **While sleeping**: ✅ on in Sleep, off in
    Focus, mid-playback switch is clean. **Always** stays on in Focus; **Off** stays off in Sleep.
+5. **A slow stream gets its tap late** (added 2026-12-03, unit- and simulator-tested only). On
+   2026-12-02 at 22:20 a stream's track took longer than the 6 s window, and the episode played
+   about 65 minutes through the speaker with no limiter. Now the tap goes on the playing episode
+   when its track turns up (up to 3 minutes after the load began), starting at the stream's level.
+   Set up as on a speaker night: Sleep, Soften loud moments on, the phone's speaker, the podcast
+   volume a little under full (a level step is easier to hear there). The misses so far were each
+   the first stream after a launch or an idle stretch. To force one, Settings ▸ Developer ▸ Network
+   Link Conditioner ▸ Very Bad Network (or Edge), on; then play an episode that isn't downloaded.
+   Turn the conditioner off after.
+   a. Listen through the first half-minute. ✅ No jump in loudness, no click, no skip back or
+      forward. The tap should go on as the episode becomes ready, before the voice starts. If it
+      goes on mid-voice instead (`sounding=true` in step c), the simulator paused the item about
+      0.3 s there and went on from the same word: note whether you heard a gap, and how long.
+      With Sleep EQ on, the voice turning a little duller there is the EQ arriving with the tap.
+   b. Open the full player. ✅ No "limiter off" line, or one that goes within a few seconds.
+   c. **Export the playback log.** ✅ `night limiter off: track load timed out (6s) for this
+      stream, still looking`, then a few seconds later `night limiter on: attached late after Ns
+      (sounding=true level=…)`, and no `rebuilding the AVPlayer` after it. Neither line: the track
+      loaded in time; try again with the conditioner. `sounding=false` is the hoped-for case: the
+      tap went on before the sound started. `the late tap wasn't fed after
+      10s of play, taken off again`: iOS didn't take up the tap on the playing item; note it.
+      `no audio track after 180s`: note it.
+   d. If the voice stepped down at the attach (it shouldn't): note the podcast volume setting.
+      That would mean `AVPlayer.volume` applies after the tap as well as the tap's own level, and
+      every tapped stream plays at the square of the slider.
+   e. Lock the phone and let a timer run out on the speaker after an attach like this. ✅ The fade
+      at the end is smooth, not in steps (after the attach it rides the tap).
 
 ### E. All-night soak
 1. Full night (or ≥ 4 h): mix + timer, screen locked. ✅ Still behaving at the end —
@@ -596,7 +623,7 @@ changes are the ones a simulator can't settle.
 3. **The ambient tail after a stop-with-episode.** Timer sheet → "Keep sounds going after the
    podcast stops" at 10 min. Bed + an episode; scrub to its last ~3 min; tap "Stop after this
    episode" (the line adds "· sounds go on 10 min"); lock. ✅ At the episode's end the podcast
-   stops, the next episode does NOT start, and the bed carries on ("Sounds fading · N min left"),
+   stops, the next episode does NOT start, and the bed carries on ("Sounds only · N min left"),
    then everything stops ~10 min later. Repeat with two or three episodes: every run gets the
    tail, never a hard stop at the episode's end. In the tail, tap Next or an Up Next title → the
    timer cancels and that episode is audible.
@@ -1399,7 +1426,7 @@ timer: 5 minutes. Afterwards, Settings ▸ Backup & support ▸ Export the playb
    Open the app: ✅ the card goes. Log: `card: ending 1 (left up by an earlier run)`.
    Once more, tapping "Stop audio" on the old card instead of opening the app: ✅ the card goes.
 5. **The usual night**, when convenient: a podcast, the bed, the ring's timer and your tail.
-   ✅ At the timer's end the card switches to "Winding down — ambient only" and counts the tail
+   ✅ At the timer's end the card switches to "Sounds only, then stops" and counts the tail
    (as designed, §3C.4); at the tail's end it goes. In the morning: ✅ no card.
 
 ### AG. 15 more minutes after the timer (added 2026-12-23, unit-tested only)
@@ -1429,6 +1456,58 @@ podcast and a sound playing. Set 5 min timers from the timer sheet (that sets th
 10. Note how long the lock screen keeps the app's play controls after a stop, and whether a stop, an
    hour and then Play still gives 15 (iOS may have ended the app).
 
+### AH. The whole mix from the lock screen's Play (added 2026-12-24, unit-tested only)
+On the phone since 2026-12-24 23:00 EST: a Debug build of `4c15685` (`claude/lock-screen-play-mix`).
+
+After the night's timer has run out, Play on the lock screen or the earbuds brings back the
+background sounds as well as the podcast, for §AG's 15 minutes. Same hours as §AG (18:00 to 05:00).
+Do §AG first. Log line: `remote play after the timer: the bed comes back too`.
+1. **The mix.** Podcast, noise and beats, a 5 min timer, locked. After everything has stopped, press
+   Play once on the lock screen: ✅ all of it comes back at a comfortable level, then fades out and
+   stops 15 minutes later. Again with the earbuds' own button.
+2. **The podcast alone.** The same with no sounds on: ✅ only the podcast comes back.
+3. **Morning.** After 05:00, Play: ✅ only the podcast.
+4. **No podcast.** A night of sounds only (force-quit the app first, so no episode is loaded). After
+   the stop, press the earbuds' button. Note whether anything plays: the app shows no player on the
+   lock screen without an episode, so iOS may send the press elsewhere.
+5. **Last Night keeps its sounds.** After a stop, open the app, press nothing, lock it, then open it
+   again: ✅ Home's rows still name the sounds, and Play brings them back.
+
+### AI. The sounds stay up after the podcast (added 2026-12-25, unit-tested only)
+On the phone since 2026-12-25 10:52 EST: a Debug build of `ce2aabb` (`claude/lock-screen-play-mix`).
+With "Keep sounds going after the podcast stops" set, only the podcast fades out at the timer's end.
+The sounds hold their level, then fade over the last ten minutes of the extra time. Before this they
+faded with the podcast, so the extra time started at about 3%. Use a 15 min timer: a 5 min one is
+inside the fade from its start. Podcast and sounds, tail at +15 min.
+1. **The hand-over, locked.** Listen to the last ten minutes: ✅ the podcast fades to nothing, the
+   sounds don't change. ✅ No jump up or gap when the podcast stops. Card: "Sounds only, then stops".
+2. **The end.** ✅ About five minutes later the sounds start to fade, and stop 15 minutes after the
+   podcast did.
+3. **Pause in the extra time.** On the lock screen, then with the earbuds' button: ✅ the sounds pause.
+   Play: ✅ podcast and sounds come back for 15 minutes. Note which button the lock screen shows.
+4. **Sounds only.** Play and pause an episode, later start sounds alone with a timer: ✅ they fade and
+   stop at the timer, with no extra time.
+5. **The choice stays in sight.** Ends page, just after opening the app, on All night, and in a
+   timer's last ten minutes: ✅ "Keep sounds going…" is there, with a line when it doesn't apply.
+6. **Silent podcast on AirPods** (reported 2026-12-24, not explained): the log had the podcast leaving
+   the app at full level, and it wasn't heard until the headphones were out. If it happens, note the
+   time, pause and Play once with the headphones still in, then export the log.
+
+### AJ. A quiet start after the night's timer (added 2026-12-25, unit-tested only)
+On the phone since 2026-12-25 11:26 EST: a Debug build of `08f9bc8` (`claude/lock-screen-play-mix`).
+A Play that gets the 15 more minutes starts quietly (-20 dB) and rises to the usual level over about
+30 seconds. Use a 15 min timer between 18:00 and 05:00, with podcast and sounds, and the "Keep sounds
+going" choice off so that everything stops.
+1. **Locked.** After the stop, wait a minute, then Play on the lock screen: ✅ both start quietly and
+   rise smoothly, with no loud first moment, and reach the usual level in about 30 s.
+2. **Podcast only, then sounds only.** ✅ The same.
+3. **Pause and Play within the 15 minutes.** Once at the usual level: ✅ back at it. In the first
+   30 s: ✅ the rise starts again.
+4. **Play in the extra time** ("Keep sounds going" on): ✅ the sounds stay as they are, the podcast
+   rises over them.
+5. **An ordinary Play** (by day, or at bedtime): ✅ starts as before.
+The phone's own volume is not the app's: note it if a start is loud anyway.
+
 ## Quick release checklist
 
 - [ ] ⌘U unit tests pass
@@ -1457,3 +1536,4 @@ podcast and a sound playing. Set 5 min timers from the timer sheet (that sets th
 | 2026-12-02 | iPhone 16 Pro / iOS not recorded | §3B.8 (which steps not stated) | ✅ Reported passed, in the person's words: "test passed" (in the planning session, asked whether the headphone-swap test had passed on the phone). They didn't say which of steps 0, a, b, c they ran or how many times. Build: since 2026-12-01 23:10 a Debug build of `585476c` (`claude/brightness-pass-120b61`), which sits on `2d978d1` with `Services/` and the widget unchanged; before that, from 2026-11-30 14:45, a Debug build of `2d978d1` itself. Either way the audio code under test is the `LimiterDSP` fix (`25eb303`) and its logging (`2871a94`). |
 | 2026-12-02 (reported) | iPhone 16 Pro / iOS not recorded | §AC as a whole; steps not itemised | ✅ Reported, in the user's words: "brightness passes". That is all they said: not which of §AC's steps they looked at, nor whether it was in the dark. No step is ticked on their behalf. Debug build of `585476c` on `claude/brightness-pass-120b61` (the brightness pass, the thumbnail-free episode rows, and under them the silent-podcast fix `2d978d1`), installed over the last one on 2026-12-01 at about 23:10. The report came through the planning session, not first-hand to the session that built it. Asked directly afterwards whether the "Settings" and "Podcasts" titles sit right on the phone (the one thing only seen on an iOS 26.5 simulator), the user answered "Yes, both fine"; the collapse on scroll and the small titles weren't asked about. |
 | 2026-12-23 (reported) | iPhone 16 Pro / iOS not recorded | §AE step 2, its first half (the card, not the Play after it) | ✅ Reported, in the person's words: "timer test passed". They had been asked to start a 5 min timer, lock the phone, pause at about 2 minutes, and see the card go when the timer would have ended. The log lines weren't checked. Debug build of `bfe7915` (Tonight step 2 with this fix, `25d049b`), installed 2026-12-22. Owed: the rest of step 2, and steps 1, 3, 4 and 5. |
+| 2026-12-24 (reported) | iPhone 16 Pro / iOS not recorded | §AG step 1 (15 more minutes) | ✅ Reported, in the person's words: "test passed". They had been asked to let a 5 min timer end with the phone locked, press Play once, and see the sound stop by itself 15 minutes later. The log lines weren't checked. Debug build of `b4fd0f9` (`claude/phone-limiter-late-attach`), the last install on record. Owed: §AG's other steps. |

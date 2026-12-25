@@ -600,6 +600,23 @@ final class GenerativeAudioEngine {
         }
     }
 
+    /// Start the bed at `fade`, from silence. The render state keeps the level it stopped at, and
+    /// eases to a lower one at 0.1 a second: a quiet start after a pause at full level would have
+    /// been loud for 9 s. Only while nothing renders (the engine paused), so it can't race the
+    /// render thread; over a sounding bed it does nothing.
+    func prepareQuietStart(fade: Double) {
+        guard !engine.isRunning else { return }
+        for i in 0..<kMaxNoiseLayers {
+            (noiseStatePtr + i).pointee.fadeMult = Float(fade)
+            (noiseStatePtr + i).pointee.noiseGCur = 0
+        }
+        statePtr.pointee.fadeMult = Float(fade)
+        statePtr.pointee.binGCur = 0
+    }
+
+    /// The first layer's eased fade, for tests.
+    var renderedFadeForTesting: Float { noiseStatePtr.pointee.fadeMult }
+
     func setWidth(_ width: Double) {
         updateParams { p in
             p.stereoWidth = Float(width)

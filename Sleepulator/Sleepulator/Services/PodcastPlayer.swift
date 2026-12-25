@@ -291,6 +291,124 @@ struct RenderHeartbeatMonitor {
     }
 }
 
+/// The limiter tap put on a stream that missed its window (`trackLoadTimeoutSeconds`), late, on
+/// the item as it plays. Before 2026-12-03 a miss was for the whole episode: on 2026-12-02 one
+/// played about 65 minutes through the phone's speaker with nothing softening it, and its volume
+/// and the sleep fade went through `AVPlayer.volume` in steps. Pure, so the rules are unit-tested.
+nonisolated enum LateLimiterAttach {
+    /// How long a stream can still get its tap: the window, then the time spent looking (a sleep
+    /// of the app in between doesn't count). A stream plays only once its
+    /// track is known, so a playing stream's track turns up within a second or two of the miss;
+    /// three minutes also covers a slow start that buffers a while before it plays. It's about as
+    /// long as the stall watchdog rides out a stream that has stopped coming (`armStallWatchdog`),
+    /// so a stream with no track by then is broken, not slow. Past it, the episode plays on
+    /// without the tap, as every miss did before.
+    static let capSeconds: Double = 180
+
+    /// How the wait ends, or that it goes on.
+    enum Step: Equatable {
+        case wait
+        case attach
+        /// The item isn't the loaded one any more (a newer load, a rebuild). Nothing to do.
+        case replaced
+        /// The item already carries a tap. Nothing to do.
+        case alreadyTapped
+        /// The player is dead and waits for its rebuild (`needsRebuild`), which loads a new item
+        /// that gets its own tap.
+        case pipelineDead
+        /// The cap passed with no track.
+        case gaveUp
+    }
+
+    /// One look, once a second. The item's identity comes first: news for a replaced item is
+    /// dropped whatever else is true (item-level news is filed by item, never by `currentId`).
+    static func step(isCurrentItem: Bool, hasAudioMix: Bool, pipelineDead: Bool,
+                     trackKnown: Bool, elapsed: Double, cap: Double = capSeconds) -> Step {
+        guard isCurrentItem else { return .replaced }
+        guard !hasAudioMix else { return .alreadyTapped }
+        guard !pipelineDead else { return .pipelineDead }
+        if trackKnown { return .attach }
+        return elapsed.isFinite && elapsed < cap ? .wait : .gaveUp
+    }
+
+    /// Seconds to the next look: every 50 ms while the item is still loading, so the tap goes on
+    /// as the item becomes ready, before its sound starts (a slow stream buffers a while after
+    /// that); once a second after. Setting a mix on an item that is already sounding pauses it
+    /// briefly: on the simulator its clock stopped for about 0.3 s, then went on from the same
+    /// spot (`LateLimiterAttachPlayerTests`).
+    static func nextLook(itemStillLoading: Bool) -> Double {
+        itemStillLoading ? 0.05 : 1
+    }
+
+    /// Where a new tap's level starts. A tap that starts with the load starts silent and eases up
+    /// (the play fade-in). A late one on a stream that is already sounding starts where the
+    /// stream already is, `currentVolume * fadeMult`, which `AVPlayer.volume` was carrying
+    /// (clamped to 0…1 as the player clamps it): starting at 0 would dip the voice to nothing and
+    /// back. One that lands before the stream sounds starts silent like any other start.
+    static func startLevel(target: Float, sounding: Bool) -> Float {
+        guard sounding, target.isFinite else { return 0 }
+        return min(max(target, 0), 1)
+    }
+
+    /// The playback log's line for a late attach (TESTING.md §3D.5 looks for it).
+    static func attachedLine(afterSeconds seconds: Double) -> String {
+        "night limiter on: attached late after \(wholeSeconds(seconds))s"
+    }
+
+    /// The line when the cap passes with no track.
+    static func gaveUpLine(afterSeconds seconds: Double) -> String {
+        "night limiter off: no audio track after \(wholeSeconds(seconds))s, the stream plays on without it"
+    }
+
+    private static func wholeSeconds(_ s: Double) -> Int {
+        s.isFinite ? Int(max(0, s).rounded()) : 0
+    }
+}
+
+/// A tap set on an item that is already playing has to show it is fed before the dead-pipeline
+/// watchdog may judge it. Nothing promises AVFoundation takes up a new audio mix at once, and a tap
+/// that's never fed reads exactly like a dead pipeline (`RenderHeartbeatMonitor.dead`): the watchdog
+/// would rebuild a stream that may be playing fine, and stand down with a "No podcast audio?" note
+/// after the second time. So until the tap's first buffer the item is left alone; after 10 s of
+/// playing clock with none, the tap is called not taken up (the player takes it off again,
+/// `PodcastPlayer.proveLateTap`). Pure, like the monitor.
+nonisolated struct LateTapProof {
+    /// Seconds of playing clock with no buffer through the late tap before it's called not taken
+    /// up. A tap that is taken up is fed many times a second.
+    static let notTakenUpAfter: Double = 10
+
+    enum Verdict: Equatable {
+        case waiting
+        /// The tap has been fed since it went on.
+        case fed
+        /// Not fed after `notTakenUpAfter` seconds of playing.
+        case notTakenUp
+    }
+
+    /// The player's tap counter (`TapHeartbeat.pulls`) when the tap went on. The item had no tap
+    /// before, so any change after is this tap being fed.
+    let pullsAtAttach: UInt64
+    private var lastClock: Double?
+    private(set) var unfedSeconds: Double = 0
+
+    init(pullsAtAttach: UInt64) {
+        self.pullsAtAttach = pullsAtAttach
+    }
+
+    /// One time-observer tick: the tap counter, the item's clock, and whether the player is playing
+    /// here (not paused, buffering or rendered elsewhere, as AirPlay is).
+    mutating func observe(pulls: UInt64, clock: Double, playing: Bool) -> Verdict {
+        if pulls != pullsAtAttach { return .fed }
+        guard playing, clock.isFinite else { lastClock = nil; return .waiting }
+        defer { lastClock = clock }
+        guard let prev = lastClock else { return .waiting }
+        // Forward, playback-sized steps only, as in `RenderHeartbeatMonitor` (a seek isn't play).
+        let step = clock - prev
+        if step > 0 && step < 5 { unfedSeconds += step }
+        return unfedSeconds >= Self.notTakenUpAfter ? .notTakenUp : .waiting
+    }
+}
+
 final class PodcastPlayer: NSObject {
     private static let artwork: MPMediaItemArtwork? = {
         guard let img = UIImage(named: "AppIcon") ?? UIImage(named: "icon-512") else { return nil }
@@ -316,6 +434,9 @@ final class PodcastPlayer: NSObject {
     /// unprocessed. Its own signal rather than a note, so the views can say it quietly where it
     /// belongs instead of raising a warning banner at night.
     var onLimiterUnavailable: (() -> Void)?
+    /// The tap that missed its window went on the playing item after all (`LateLimiterAttach`):
+    /// the owner takes back what `onLimiterUnavailable` said.
+    var onLimiterAttachedLate: (() -> Void)?
     /// The audio pipeline died, was rebuilt, stayed silent after a rebuild, or a stalled stream
     /// was given up on, with the time it was detected (captured before any hop to main). Observe-only: the night journal files it
     /// under the night it happened in (EV-1); nothing here changes playback.
@@ -333,6 +454,16 @@ final class PodcastPlayer: NSObject {
     /// and the post-interruption resume — so the "resumes a stale finished episode while the UI
     /// shows the next one" divergence can't slip in via any of them.
     var resumeOverrideFn: (() -> Bool)?
+    /// Play pressed on the lock screen or the earbuds, before the player acts on it. After the
+    /// night's timer the owner brings the bed back here. True means the press is dealt with (there
+    /// was no episode to resume); false lets the podcast resume as usual.
+    var onRemotePlay: (() -> Bool)?
+    /// The podcast is about to sound, before its level is applied: the owner may start it quietly.
+    var onWillSound: (() -> Void)?
+    /// The podcast's clock ticked while it really plays: not loading, and not waiting on a slow stream.
+    var onSounding: (() -> Void)?
+    /// The same for Pause: true when the owner paused what was playing instead of the podcast.
+    var onRemotePause: (() -> Bool)?
     
     private var currentUrl: String?
     private var currentId: String?
@@ -452,7 +583,27 @@ final class PodcastPlayer: NSObject {
     /// down mid-load leaves a zombie `loadTracks` running against a dead instance.
     private var preloadTapTask: Task<Void, Never>?
     private var playbackTask: Task<Void, Never>?
-    
+    /// The late attach's wait (`attachLimiterLate`). One at most, for the loaded item: a new load,
+    /// a rebuild and `deinit` cancel it, and it ends by itself at `LateLimiterAttach.capSeconds`.
+    private var lateTapTask: Task<Void, Never>?
+    /// The item `lateTapTask` waits for.
+    private var lateTapItem: ObjectIdentifier?
+    /// A late tap that hasn't been fed yet, and the item it's on (`LateTapProof`). While it's
+    /// unproven, the dead-pipeline watchdog leaves that item alone.
+    private var lateTapWatch: (item: ObjectIdentifier, proof: LateTapProof)?
+    /// Set only while `makeLimiterTap` creates a late tap on a sounding stream: the tap's `init`
+    /// (which runs inside `MTAudioProcessingTapCreate`) reads it to start at the stream's level.
+    fileprivate var nextTapStartsSounding = false
+    /// The first window for the track (`trackLoadTimeoutSeconds`), the late attach's cap
+    /// (`LateLimiterAttach.capSeconds`) and, when set, one interval for all its looks
+    /// (`LateLimiterAttach.nextLook`). Variables only so the hosted tests can force a miss, a short
+    /// cap, and an attach well into playback; nothing in the app sets them.
+    var trackLoadWindowSeconds: Double = PodcastPlayer.trackLoadTimeoutSeconds
+    var lateAttachCapSeconds: Double = LateLimiterAttach.capSeconds
+    var lateAttachLookOverride: Double?
+    /// Whether the loaded item carries a late tap that hasn't been fed yet. For the tests.
+    var hasUnprovenLateTap: Bool { lateTapWatch != nil }
+
     var nightLimiterEnabled: Bool = true {
         didSet {
             stateLock.lock()
@@ -530,6 +681,7 @@ final class PodcastPlayer: NSObject {
         // Cancel any in-flight tap/track loads so they don't outlive this instance.
         preloadTapTask?.cancel()
         playbackTask?.cancel()
+        lateTapTask?.cancel()
         flushPositionsToDisk()
         tapHeartbeat.deinitialize(count: 1)
         tapHeartbeat.deallocate()
@@ -594,8 +746,10 @@ final class PodcastPlayer: NSObject {
         
         preloadTapTask?.cancel()
         preloadTapTask = Task { @MainActor [weak self] in
-            // Quiet: a miss here isn't one. play() attaches again if this hasn't, and says so then.
-            _ = await self?.attachLimiterTap(to: item, reportMiss: false)
+            // Quiet: a miss here isn't one. play() attaches again if this hasn't, says so then,
+            // and only play() starts a late attach (`attachLimiterLate`), for the loaded item.
+            guard let self else { return }
+            _ = await self.attachLimiterTap(to: item, window: self.trackLoadWindowSeconds, reportMiss: false)
         }
     }
     
@@ -651,6 +805,12 @@ final class PodcastPlayer: NSObject {
         currentItem?.removeObserver(self, forKeyPath: "status")
         self.currentItem = playerItem
         self.currentItemId = id
+        // A late attach still waiting belongs to the item just replaced.
+        lateTapTask?.cancel()
+        lateTapTask = nil
+        lateTapItem = nil
+        lateTapWatch = nil
+        let loadStartedAt = Date()
 
         NotificationCenter.default.removeObserver(self, name: .AVPlayerItemDidPlayToEndTime, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(itemDidFinishPlaying(_:)), name: .AVPlayerItemDidPlayToEndTime, object: playerItem)
@@ -665,15 +825,25 @@ final class PodcastPlayer: NSObject {
         playbackTask = Task { @MainActor [weak self] in
             guard let self else { return }
             if playerItem.audioMix == nil {
-                let success = await attachLimiterTap(to: playerItem)
+                let outcome = await attachLimiterTap(to: playerItem, window: trackLoadWindowSeconds)
                 // Superseded by a newer play() (a rebuild racing a tap, two quick picks): cancel()
                 // doesn't stop this task, so bail before it swaps a stale item into the player.
                 if Task.isCancelled { return }
-                if !success {
+                if outcome != .attached {
                     // Benign: the tap can't attach to some streams (HLS / no audio track).
                     // Playback continues unprocessed. Do NOT use onPlaybackFailed, which flips the
                     // transport to "paused" for a working stream.
                     onLimiterUnavailable?()
+                } else if needsRebuild {
+                    // A rebuild re-opens the episode without going through the owner's load, so a
+                    // miss said for the dead player's item is taken back here.
+                    onLimiterAttachedLate?()
+                }
+                // Too slow, not tapless: keep looking for the track while the stream plays. Started
+                // before the item goes into the player, but it can't look before this task's next
+                // await (both run on main), by when the item is in.
+                if outcome == .missedWindow {
+                    attachLimiterLate(to: playerItem, loadStartedAt: loadStartedAt)
                 }
             }
 
@@ -697,6 +867,7 @@ final class PodcastPlayer: NSObject {
                     // old item would otherwise record under the new episode's id and poison its
                     // resume-seek. backgroundTick stays outside this guard (sleep-timer keep-alive).
                     if !self.isLoadingItem, let epId = self.currentId {
+                        if self.player?.timeControlStatus == .playing { self.onSounding?() }
                         self.cachedPositions?[epId] = time.seconds
 
                         if let item = self.currentItem {
@@ -789,6 +960,30 @@ final class PodcastPlayer: NSObject {
         }
     }
     
+    /// The lock screen's and the earbuds' Play. (Internal: the tests press it here.)
+    func remotePlay() -> Bool {
+        if onRemotePlay?() == true { return true }
+        return resume()
+    }
+
+    /// The lock screen's and the earbuds' Pause. Mid-load there may be no AVPlayer yet (a first
+    /// load), but there's a load to hold.
+    func remotePause() -> Bool {
+        if onRemotePause?() == true { return true }
+        guard player != nil || isLoadingItem else { return false }
+        pause()
+        return true
+    }
+
+    /// The earbuds' one button: `toggle()`, whose Play is a remote one. In the ambient tail the
+    /// sounds are what plays, so it pauses them, as Pause does.
+    func remoteToggle() -> Bool {
+        let sounding = isLoadingItem ? playWhenLoaded : player?.timeControlStatus == .playing
+        if sounding { return toggle() }
+        if onRemotePause?() == true { return false }
+        return remotePlay()
+    }
+
     @discardableResult
     func resume() -> Bool {
         // Mid-load the AVPlayer still holds the previous item (or doesn't exist yet), so playing it
@@ -823,6 +1018,7 @@ final class PodcastPlayer: NSObject {
 
         onResume?()                      // a resume is a "keep listening" signal — let the owner
                                          // lift a sleep-timer tail whose fade would mute this play
+        onWillSound?()
         // One line per resume for the exported trail: if a podcast is ever silent again, this says
         // whether the level, the route, or the pipeline (the tap's counters, `tapTrail`) was the
         // problem.
@@ -893,6 +1089,7 @@ final class PodcastPlayer: NSObject {
     /// playing inaudibly ("volume muting on next use after the timer runs out"). The audio thread
     /// is alive whenever audio renders, so driving the fade there cannot be starved.
     private func beginFadeIn() {
+        onWillSound?()
         applyVolumeToStates()            // make sure the target is current first
         stateLock.lock()
         for state in activeLimiterStates { state.pointee.volume = 0 }
@@ -1101,6 +1298,17 @@ final class PodcastPlayer: NSObject {
         needsRebuild = false
         heartbeatMonitor.reset()
         guard let dead = player else { return }
+        // A late attach for the dead player's item goes with it. Only that item's: this runs in
+        // the NEW load's task, after the new item may have started its own wait. (play() has
+        // already cancelled the old one; this holds if anything else ever discards a player.)
+        if let deadItem = dead.currentItem.map(ObjectIdentifier.init) {
+            if lateTapItem == deadItem {
+                lateTapTask?.cancel()
+                lateTapTask = nil
+                lateTapItem = nil
+            }
+            if lateTapWatch?.item == deadItem { lateTapWatch = nil }
+        }
         if let observer = timeObserver {
             dead.removeTimeObserver(observer)
             timeObserver = nil
@@ -1120,9 +1328,11 @@ final class PodcastPlayer: NSObject {
     private func checkRenderHeartbeat(clock: Double) {
         guard let player else { return }
         reportTapRepairs()
+        let lateTapUnproven = proveLateTap(clock: clock, playing: player.timeControlStatus == .playing)
         let eligible = !isLoadingItem && !needsRebuild
             && player.timeControlStatus == .playing
             && currentItem?.audioMix != nil        // no tap on this stream → no heartbeat to expect
+            && !lateTapUnproven                    // a late tap not yet fed isn't a dead pipeline
             && !player.isExternalPlaybackActive    // rendered elsewhere: the tap legitimately idles
             && !Self.isAirPlayRoute()
         let verdict = heartbeatMonitor.observe(renderHeartbeat, clock: clock, eligible: eligible)
@@ -1146,6 +1356,39 @@ final class PodcastPlayer: NSObject {
                 needsRebuild = true          // also idles the watchdog (see `eligible`)
                 onPlaybackNote?("No podcast audio? Pause and play to restart it")
             }
+        }
+    }
+
+    /// Follows a late tap until it's fed (`LateTapProof`), from the 1 Hz observer. Returns whether
+    /// the loaded item still carries one that hasn't been fed.
+    ///
+    /// Not fed after 10 s of play means AVFoundation either never took the new mix up (the stream
+    /// plays on as before, untapped) or took it up and lost the sound. The tap comes off again
+    /// either way: that is exactly the stream as it was before the late attach (its level on
+    /// `AVPlayer.volume`), audible in the first case and the plain pipeline back in the second.
+    /// Handing the item to the dead-pipeline watchdog instead would rebuild, mid-night, a stream
+    /// that in the first case was playing fine.
+    private func proveLateTap(clock: Double, playing: Bool) -> Bool {
+        guard var watch = lateTapWatch else { return false }
+        guard let item = currentItem, ObjectIdentifier(item) == watch.item else {
+            lateTapWatch = nil               // the item it was on has gone
+            return false
+        }
+        // As the watchdog's `eligible`: rendered elsewhere, the tap legitimately idles.
+        let rendersHere = playing && !(player?.isExternalPlaybackActive ?? false) && !Self.isAirPlayRoute()
+        switch watch.proof.observe(pulls: renderHeartbeat.pulls, clock: clock, playing: rendersHere) {
+        case .fed:
+            lateTapWatch = nil
+            return false
+        case .waiting:
+            lateTapWatch = watch
+            return true
+        case .notTakenUp:
+            lateTapWatch = nil
+            item.audioMix = nil
+            Log.audio.notice("night limiter off: the late tap wasn't fed after \(Int(LateTapProof.notTakenUpAfter), privacy: .public)s of play, taken off again; \(self.tapTrail, privacy: .public)")
+            onLimiterUnavailable?()
+            return false
         }
     }
 
@@ -1186,16 +1429,13 @@ final class PodcastPlayer: NSObject {
         // "play" while already playing — common right after a route change — a toggle would
         // pause, the opposite of the request, and desync the lock-screen transport.
         center.playCommand.addTarget { [weak self] _ in
-            self?.resume() == true ? .success : .commandFailed
+            self?.remotePlay() == true ? .success : .commandFailed
         }
         center.pauseCommand.addTarget { [weak self] _ in
-            // Mid-load there may be no AVPlayer yet (a first load), but there's a load to hold.
-            guard let self = self, self.player != nil || self.isLoadingItem else { return .commandFailed }
-            self.pause()
-            return .success
+            self?.remotePause() == true ? .success : .commandFailed
         }
         center.togglePlayPauseCommand.addTarget { [weak self] _ in
-            let _ = self?.toggle()
+            let _ = self?.remoteToggle()
             return .success
         }
         center.skipForwardCommand.addTarget { [weak self] _ in
@@ -1269,52 +1509,176 @@ final class PodcastPlayer: NSObject {
     /// newer one (a `CancellationError`) isn't logged as a stream that missed the limiter.
     private nonisolated struct TrackLoadTimedOut: Error {}
 
-    /// - Parameter reportMiss: false for the gapless preload: `play()` attaches again if the
-    ///   preload didn't, and only its miss is the stream's.
+    /// How a load's first try at the tap ended.
+    enum TapAttachOutcome: Equatable {
+        case attached
+        /// The track didn't load within the window. Not tapless, only slow: `play()` goes on
+        /// without the tap and `attachLimiterLate` keeps looking.
+        case missedWindow
+        /// No audio track (HLS), a failed load, or a tap that couldn't be made.
+        case unavailable
+        /// A newer load took over (or play() took the preload's item).
+        case superseded
+    }
+
+    /// - Parameters:
+    ///   - window: how long to wait for the track (`trackLoadWindowSeconds`); 0 misses at once
+    ///     (the tests' forced miss).
+    ///   - reportMiss: false for the gapless preload: `play()` attaches again if the
+    ///     preload didn't, and only its miss is the stream's.
     @discardableResult
-    private func attachLimiterTap(to item: AVPlayerItem, reportMiss: Bool = true) async -> Bool {
+    private func attachLimiterTap(to item: AVPlayerItem, window: Double,
+                                  reportMiss: Bool = true) async -> TapAttachOutcome {
         do {
+            guard window > 0 else { throw TrackLoadTimedOut() }
             let result = try await withThrowingTaskGroup(of: AVAssetTrack?.self) { group in
                 group.addTask {
                     try await item.asset.loadTracks(withMediaType: .audio).first
                 }
                 group.addTask {
-                    try await Task.sleep(nanoseconds: UInt64(Self.trackLoadTimeoutSeconds * 1_000_000_000))
+                    try await Task.sleep(nanoseconds: UInt64(window * 1_000_000_000))
                     throw TrackLoadTimedOut()
                 }
                 let firstResult = try await group.next()
                 group.cancelAll()
                 return firstResult
             }
-            
-            if let track = result {
-                let params = AVMutableAudioMixInputParameters(track: track)
-                if let tap = makeLimiterTap() {
-                    params.audioTapProcessor = tap
-                    let mix = AVMutableAudioMix()
-                    mix.inputParameters = [params]
-                    item.audioMix = mix
-                    return true
-                }
+            // A cancelled attach that won the race anyway (the preload's, handed to play()) must
+            // not put a second tap on the item: the load that took it over attaches its own.
+            if Task.isCancelled { return .superseded }
+            if item.audioMix != nil { return .attached }
+
+            // `result` is the group's `AVAssetTrack??`: flattened, so an asset with no audio track
+            // (HLS) gets no tap. Bound as `AVAssetTrack?` it used to get a mix for no track, which
+            // never runs, and which the watchdog would read as a dead pipeline.
+            if let track = result ?? nil {
+                if installLimiterTap(on: item, track: track, sounding: false) { return .attached }
                 if reportMiss { Log.audio.error("night limiter off: MTAudioProcessingTap creation failed for this stream") }
             } else if reportMiss {
                 Log.audio.notice("night limiter off: no audio track loaded for this stream")
             }
         } catch is TrackLoadTimedOut {
             if reportMiss {
-                Log.audio.notice("night limiter off: track load timed out (\(Int(Self.trackLoadTimeoutSeconds), privacy: .public)s) for this stream")
+                Log.audio.notice("night limiter off: track load timed out (\(Int(window), privacy: .public)s) for this stream, still looking")
             }
+            return .missedWindow
         } catch is CancellationError {
             // Superseded by a newer load (or the preload handed to play()): not this stream's miss.
+            return .superseded
         } catch {
             if reportMiss {
                 Log.audio.error("night limiter off: track load failed — \(error.localizedDescription, privacy: .public)")
             }
         }
-        return false
+        return .unavailable
     }
-    
-    private func makeLimiterTap() -> MTAudioProcessingTap? {
+
+    /// Puts a new limiter tap on `item` for `track`. `sounding`: the item is already playing out
+    /// loud, so the tap starts at the stream's level rather than easing up from silence
+    /// (`LateLimiterAttach.startLevel`).
+    private func installLimiterTap(on item: AVPlayerItem, track: AVAssetTrack, sounding: Bool) -> Bool {
+        guard let tap = makeLimiterTap(startsSounding: sounding) else { return false }
+        let params = AVMutableAudioMixInputParameters(track: track)
+        params.audioTapProcessor = tap
+        let mix = AVMutableAudioMix()
+        mix.inputParameters = [params]
+        item.audioMix = mix
+        return true
+    }
+
+    /// The late attach: after a missed window, look for `item`'s audio track (every 50 ms while the
+    /// item loads, then once a second, `LateLimiterAttach.nextLook`), and put the tap on when it
+    /// turns up, if the item is still the loaded one (`LateLimiterAttach.step`). Until
+    /// `LateLimiterAttach.capSeconds` of waiting. Usually it goes on as the item becomes
+    /// ready, before the sound starts; on an item already sounding the mix change pauses it about
+    /// 0.3 s (simulator), which is why the early looks are quick.
+    ///
+    /// A look rather than one more `loadTracks` await: a ready item knows its tracks
+    /// (`AVPlayerItem.tracks`, the same stream's), whatever became of the asset's own load, and
+    /// this wait can't hang on an AVFoundation load that doesn't stop when cancelled. It holds
+    /// neither the player nor the item, `Task.sleep` ends it at once when cancelled (a new load,
+    /// a rebuild, deinit), and it stops by itself when the item is replaced.
+    ///
+    /// A pause or the timer's stop doesn't end it: the item stays loaded, and a later play of it
+    /// should be softened too. A tap that goes on while paused starts silent and the resume's
+    /// fade-in brings it up, as for any resume.
+    private func attachLimiterLate(to item: AVPlayerItem, loadStartedAt: Date) {
+        lateTapTask?.cancel()
+        let cap = lateAttachCapSeconds
+        lateTapItem = ObjectIdentifier(item)
+        lateTapTask = Task { @MainActor [weak self, weak item] in
+            // The cap counts the waits, not the clock: a pause that puts the app to sleep would
+            // otherwise use it all up, and the first look after a Play would give up.
+            var waited = self?.trackLoadWindowSeconds ?? 0
+            // Nothing bound strongly across the sleep: both are only held for one look.
+            while !Task.isCancelled,
+                  let wait = self?.lateAttachLook(at: item, loadStartedAt: loadStartedAt, waited: waited, cap: cap) {
+                try? await Task.sleep(nanoseconds: UInt64(max(0.01, wait) * 1_000_000_000))
+                waited += wait
+            }
+        }
+    }
+
+    /// One look for the late attach. Returns the seconds to the next look, or nil when the wait
+    /// is over.
+    private func lateAttachLook(at item: AVPlayerItem?, loadStartedAt: Date, waited: Double, cap: Double) -> Double? {
+        guard let item else { return nil }   // released: replaced and gone
+        let elapsed = Date().timeIntervalSince(loadStartedAt)   // for the log
+        let track = Self.knownAudioTrack(of: item)
+        let step = LateLimiterAttach.step(isCurrentItem: item === currentItem,
+                                          hasAudioMix: item.audioMix != nil,
+                                          pipelineDead: needsRebuild,
+                                          trackKnown: track != nil,
+                                          elapsed: waited, cap: cap)
+        if step == .wait {
+            return lateAttachLookOverride ?? LateLimiterAttach.nextLook(itemStillLoading: item.status == .unknown)
+        }
+
+        switch step {
+        case .attach:
+            guard let track else { break }
+            let sounding = player?.currentItem === item && player?.timeControlStatus == .playing
+            let pullsBefore = renderHeartbeat.pulls
+            guard installLimiterTap(on: item, track: track, sounding: sounding) else {
+                Log.audio.error("night limiter off: MTAudioProcessingTap creation failed for this stream (late)")
+                break
+            }
+            lateTapWatch = (ObjectIdentifier(item), LateTapProof(pullsAtAttach: pullsBefore))
+            Log.audio.notice("\(LateLimiterAttach.attachedLine(afterSeconds: elapsed), privacy: .public) (sounding=\(sounding, privacy: .public) level=\(self.currentVolume * self.fadeMult, privacy: .public))")
+            onLimiterAttachedLate?()
+        case .alreadyTapped:
+            onLimiterAttachedLate?()          // it has a tap after all: the "off" line was wrong
+        case .gaveUp:
+            Log.audio.notice("\(LateLimiterAttach.gaveUpLine(afterSeconds: elapsed), privacy: .public)")
+        case .pipelineDead:
+            Log.audio.notice("night limiter: late attach dropped, the player waits for its rebuild (which taps its new item)")
+        case .replaced, .wait:
+            break
+        }
+        // This wait is over. A newer one (for another item) keeps its own.
+        if lateTapItem == ObjectIdentifier(item) {
+            lateTapTask = nil
+            lateTapItem = nil
+        }
+        return nil
+    }
+
+    /// The item's audio track if it's known yet: the player's track for it once the item can play,
+    /// or the asset's if its own load finished. Never loads anything.
+    private static func knownAudioTrack(of item: AVPlayerItem) -> AVAssetTrack? {
+        for playerTrack in item.tracks {
+            if let track = playerTrack.assetTrack, track.mediaType == .audio { return track }
+        }
+        if case .loaded(let tracks) = item.asset.status(of: .tracks) {
+            return tracks.first { $0.mediaType == .audio }
+        }
+        return nil
+    }
+
+    private func makeLimiterTap(startsSounding: Bool = false) -> MTAudioProcessingTap? {
+        // Read by the tap's `init`, which runs inside `MTAudioProcessingTapCreate` below.
+        nextTapStartsSounding = startsSounding
+        defer { nextTapStartsSounding = false }
         var callbacks = MTAudioProcessingTapCallbacks(
             version: kMTAudioProcessingTapCallbacksVersion_0,
             clientInfo: UnsafeMutableRawPointer(Unmanaged.passUnretained(self).toOpaque()),
@@ -1341,7 +1705,10 @@ final class PodcastPlayer: NSObject {
                     // Respect an in-progress fade-in AND the sleep-timer fade so a tap that attaches
                     // mid-fade (the async track load) starts at the enveloped level, not full volume.
                     state.pointee.volTarget = p.currentVolume * p.fadeMult
-                    state.pointee.volume = 0   // a tap attaching mid-load eases in like any other start
+                    // A tap attaching mid-load eases in like any other start (0). A late one on a
+                    // stream already sounding starts at its level: 0 would dip the voice and back.
+                    state.pointee.volume = LateLimiterAttach.startLevel(target: state.pointee.volTarget,
+                                                                        sounding: p.nextTapStartsSounding)
                     p.stateLock.unlock()
                 }
             },

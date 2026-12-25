@@ -68,7 +68,7 @@ struct SleepTimerCardFace: Equatable {
         }
         countsDownTo = end
         if state.isInTail {
-            subtitle = "Winding down — ambient only"
+            subtitle = "Sounds only, then stops"
         } else {
             subtitle = state.isEndOfEpisode ? "Stops when the episode ends" : "Audio fades out, then stops"
         }
