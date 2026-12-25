@@ -107,7 +107,7 @@ screen or the earbuds, not the glance.
   Play. (The sound used to return for a moment, until the first tick stopped it.)
 - At rest, Home's line reads "15m" while that is what Play gives. The ring stays at its length.
 - Play on the lock screen or the earbuds resumed the podcast only, and did nothing on a night with
-  none. Since 2026-12-24 (`claude/lock-screen-play-mix`, not yet on a phone) it also brings back the
+  none. Since 2026-12-24 (`claude/lock-screen-play-mix`, on the phone since that evening, untested there) it also brings back the
   bed the timer stopped, or a pause had silenced before the deadline, while a Play gets the 15
   minutes. Before the deadline and from 05:00 it is the podcast alone, as before. With no episode
   loaded the bed comes back if iOS sends the press (the app publishes no Now Playing then). In a new
