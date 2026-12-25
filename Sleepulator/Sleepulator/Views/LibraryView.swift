@@ -3,6 +3,14 @@ import UniformTypeIdentifiers
 import Combine
 import os
 
+/// What the Tonight sheet's Listening page can ask of the Podcasts tab, besides just opening it.
+enum LibraryRequest: Equatable {
+    /// "All episodes": this show's page, by podcast id.
+    case show(String)
+    /// "Add a podcast": the Add sheet.
+    case add
+}
+
 struct LibraryView: View {
     /// Held unobserved (a plain `let`): passed to the pushed detail/add views and used for queue
     /// actions, but NOT observed — so unrelated engine publishes (podTitle, transport, settings)
@@ -13,6 +21,10 @@ struct LibraryView: View {
     /// The "Last Night" snapshot feeds the Tonight shelf. Low-frequency (written on pause, stop and
     /// backgrounding), so observing it is safe where observing the engine is not.
     @ObservedObject var mixStore: MixStore
+    /// Set by ContentView as it switches here; answered once and cleared.
+    @Binding var request: LibraryRequest?
+    /// The pushed show page, by podcast id.
+    @State private var path: [String] = []
     @State private var feedUrlInput = ""
     @State private var podcasts: [Podcast] = []
     /// library.json is read once, then this view's state is the source of truth (the show page
@@ -63,13 +75,34 @@ struct LibraryView: View {
                           finished: queue.finishedEpisodes)
     }
 
+    private func openAddSheet() {
+        // A fresh sheet: no stale error or link from the last attempt.
+        errorMessage = nil
+        feedUrlInput = ""
+        showAddSheet = true
+    }
+
+    /// Do what the Tonight sheet asked for, on the next pass: the request can arrive with this
+    /// tab's first appearance, before its stack or its sheet can move.
+    private func answerRequest() {
+        guard request != nil else { return }
+        DispatchQueue.main.async {
+            guard let asked = request else { return }
+            request = nil
+            switch asked {
+            case .show(let id): path = [id]
+            case .add: openAddSheet()
+            }
+        }
+    }
+
     private var visiblePodcasts: [Podcast] {
         podcasts.filter { searchText.isEmpty || $0.name.localizedCaseInsensitiveContains(searchText) }
     }
 
     var body: some View {
         let plan = tonight
-        NavigationStack {
+        NavigationStack(path: $path) {
             ZStack {
                 // Background
                 pal.bg.ignoresSafeArea()
@@ -91,7 +124,8 @@ struct LibraryView: View {
                     // your shows, and absent (never an empty card) when there's nothing to resume.
                     if searchText.isEmpty, !plan.isEmpty {
                         Section {
-                            TonightShelfView(plan: plan, pal: pal, focusMode: focusMode, nightMinutes: nightLength,
+                            TonightShelfView(plan: plan, pal: pal, focusMode: focusMode,
+                                             nightMinutes: audio.sleepTimer.lengthOnPlay(ring: nightLength),
                                              onResume: {
                                                  guard let r = plan.resume else { return }
                                                  UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -227,12 +261,7 @@ struct LibraryView: View {
             .largeBarTitle("Podcasts", pal: pal)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button(action: {
-                        // A fresh sheet: no stale error or link from the last attempt.
-                        errorMessage = nil
-                        feedUrlInput = ""
-                        showAddSheet = true
-                    }) {
+                    Button(action: openAddSheet) {
                         Image(systemName: "plus")
                             .foregroundColor(pal.accent)
                     }
@@ -265,6 +294,9 @@ struct LibraryView: View {
                 loadPodcasts()
             }
         }
+        // On the stack, not its root: with a show's page pushed, the root doesn't appear again.
+        .onAppear(perform: answerRequest)
+        .onChange(of: request) { _, _ in answerRequest() }
         .sheet(isPresented: $showAddSheet, onDismiss: {
             addTask?.cancel()
             addTask = nil

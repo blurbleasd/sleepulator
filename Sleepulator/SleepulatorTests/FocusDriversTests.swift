@@ -269,7 +269,8 @@ final class FocusStillFrameTests: XCTestCase {
         host.view.layoutIfNeeded()
         defer { p.stop(); window.isHidden = true; window.rootViewController = nil }
 
-        turnMainRunLoop(for: 2) { !readings.isEmpty }
+        // Can be the test host's first real render (its own window is empty), which is slow on CI.
+        turnMainRunLoop(for: 30) { !readings.isEmpty }
         XCTAssertFalse(readings.isEmpty, "the frame never rendered")
         // Settle until 25 turns (about 0.5 s) pass with no draw: layout passes after the first draw
         // aren't publishes.

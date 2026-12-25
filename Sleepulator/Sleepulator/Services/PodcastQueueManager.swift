@@ -225,6 +225,16 @@ final class PodcastQueueManager: ObservableObject {
         queue.insert(episode, at: min(max(0, index), queue.count))
     }
 
+    /// "Go back" to the episode another one replaced: with the old one at the head again, put the new
+    /// one back where it sat (`index`), or take it out when it wasn't queued.
+    func putBack(_ episodeId: String, to index: Int?) {
+        guard let episode = queue.first(where: { $0.id == episodeId }) else { return }
+        var q = queue
+        q.removeAll { $0.id == episodeId }
+        if let index { q.insert(episode, at: min(max(0, index), q.count)) }
+        queue = q
+    }
+
     /// The player's Next: drop the episode being skipped and play the one after it. A skip is not
     /// a finish, so unlike `advanceQueue` it never deletes the download (delete-on-completion is
     /// for episodes you heard) and never marks it played. It plays the next one whatever Auto-Play

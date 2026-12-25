@@ -21,6 +21,11 @@ final class WindowActivity {
     /// A sheet, dialog or full-screen cover is up (see `SessionGuards.veilTimeout`).
     var isPresenting: Bool { window?.rootViewController?.presentedViewController != nil }
 
+    /// Something is up over that sheet: an alert or a dialog of its own.
+    var isPresentingOverSheet: Bool {
+        window?.rootViewController?.presentedViewController?.presentedViewController != nil
+    }
+
     nonisolated deinit {}
 }
 

@@ -42,6 +42,25 @@ struct ContentView: View {
     /// The mini-player's full Now Playing sheet. Lifted here so HomeView can count it as a
     /// presentation (no screensaver fade behind it), alongside its own sheets.
     @State private var showNowPlaying = false
+    /// The Tonight sheet (Sleep with `AppConfig.tonightHomeEnabled`), by item so its opening height
+    /// reaches it; nil while it's closed. Here, not in Home, so the mini-player opens it from any
+    /// tab and an idle one can close for the veil. `tonightPage` is live: Home turns the page of a
+    /// sheet that's already up.
+    @State private var tonight: TonightOpening?
+    @State private var tonightPage: TonightPage = .sounds
+    /// Run once the Tonight sheet has gone: a cover, a confirm or a tab switch it handed over to
+    /// (none of which can happen under it).
+    @State private var afterTonight: (() -> Void)?
+    /// Held, not observed: only Home's hero frame follows the sheet's edge.
+    @State private var tonightEdge = TonightSheetEdge()
+    /// Something the Tonight sheet asked of the Podcasts tab: a show's page, or the Add sheet.
+    @State private var libraryRequest: LibraryRequest?
+    /// The breathing on-ramp, over whichever tab is showing, and the start it holds.
+    @AppStorage("breathingOnRamp") private var breathingOnRamp = false
+    @State private var showOnRamp = false
+    @State private var pendingStart: (() -> Void)?
+    /// Reduce Transparency: the sheet goes opaque instead of letting the scene show through.
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     /// Bumped on every mini-player tap — touching the mini-player is Home interaction too, so it
     /// pushes the screensaver countdown back.
     @State private var miniPlayerTouches = 0
@@ -70,9 +89,66 @@ struct ContentView: View {
     // (and move Home's controls) under the user's thumb.
     // `loadedEpisode` (published, and what the bar itself shows), not `hasLoadedEpisode` (whether
     // the AVPlayer holds an item, false for a moment during a load or a pipeline rebuild).
-    private var miniPlayerShownOnHome: Bool { audio.focusMode || audio.loadedEpisode != nil }
+    // On the Tonight Home (AppConfig.tonightHomeEnabled) Sleep Home never shows it: the Listening
+    // row names the episode and opens its page, and the orb is the one play button.
+    private var miniPlayerShownOnHome: Bool {
+        audio.focusMode || (!AppConfig.tonightHomeEnabled && audio.loadedEpisode != nil)
+    }
     private var miniPlayerHidden: Bool {
         homeScreensaver || (selectedTab == 0 && !miniPlayerShownOnHome)
+    }
+
+    /// Up, or on its way down to what it handed over to.
+    private var tonightUp: Bool { tonight != nil || afterTonight != nil }
+
+    /// Home's rows open the sheet at half height, over the scene; the mini-player at full height,
+    /// as the player it replaces. Already up, it just turns to the page.
+    private func openTonight(_ page: TonightPage, full: Bool = false) {
+        tonightPage = page
+        if tonight == nil { tonight = TonightOpening(full: full) }
+    }
+
+    /// Close the Tonight sheet, then run `next`. One hand-over at a time: a second is ignored.
+    private func closeTonight(then next: @escaping () -> Void) {
+        guard afterTonight == nil else { return }
+        guard tonight != nil else { next(); return }
+        afterTonight = next
+        tonight = nil
+    }
+
+    /// The mini-player's title: tonight's Listening page in Sleep; Now Playing in Focus, and in
+    /// Sleep with the Tonight Home off.
+    private func openPlayer() {
+        if AppConfig.tonightHomeEnabled && !audio.focusMode {
+            openTonight(.listening, full: true)
+        } else {
+            showNowPlaying = true
+        }
+    }
+
+    /// The Tonight sheet's way to the Podcasts tab: the tab as it is, a show's page, or Add.
+    private func openLibrary(_ request: LibraryRequest?) {
+        closeTonight {
+            libraryRequest = request
+            selectedTab = 1
+        }
+    }
+
+    /// The Ends page's Play: the mix and its countdown, after the breathing on-ramp when it's on.
+    private func playTonight(minutes: Int?) {
+        // A session begun is what the first-run card asks for (`HomeView.retireFirstRunOnStart`).
+        if !audio.isAnythingPlaying { hasCompletedFirstRun = true; hasSeenNightRingTip = true }
+        let session = SessionStart.resolve(audio: audio, timedFor: minutes)
+        if SessionGuards.breathesFirst(onRamp: breathingOnRamp, focusMode: audio.focusMode) {
+            closeTonight { breatheThenBegin(session) }
+        } else {
+            session()
+        }
+    }
+
+    private func breatheThenBegin(_ start: @escaping () -> Void) {
+        pendingStart = start
+        showOnRamp = true
     }
 
     private var hidesSystemOverlays: Bool {
@@ -88,13 +164,13 @@ struct ContentView: View {
     // playing (SessionGuards.mayNightDim): a timer counting down over paused audio used to blank
     // the screen on a silent room.
     /// `timerActive` overrides the published value for the one caller that runs in its willSet.
-    /// The Now Playing sheet counts as the bedside screen too: it's the brightest night surface,
-    /// and an idle one closes so the veil can drop (`veilTimeout`).
+    /// The player's sheet counts as the bedside screen too (the Tonight sheet, or Now Playing): it's
+    /// the brightest night surface, and an idle one closes so the veil can drop (`veilTimeout`).
     private func mayDim(timerActive: Bool? = nil) -> Bool {
         SessionGuards.mayNightDim(autoNightDim: autoNightDim, focusMode: audio.focusMode,
                                   playing: audio.isAnythingPlaying,
                                   timerActive: timerActive ?? (audio.sleepTimer.timerRemaining > 0),
-                                  onBedsideScreen: selectedTab == 0 || showNowPlaying)
+                                  onBedsideScreen: selectedTab == 0 || showNowPlaying || tonight != nil)
     }
 
     /// Tracks the timer's active/idle state so the veil re-arms only on that transition, not on
@@ -110,9 +186,13 @@ struct ContentView: View {
         let work = DispatchWorkItem {
             let assistive = UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning
             switch SessionGuards.veilTimeout(mayDim: self.mayDim(), presenting: self.windowActivity.isPresenting,
-                                             nowPlayingUp: self.showNowPlaying, assistiveTech: assistive) {
-            case .closeNowPlaying:
+                                             idleSheetUp: self.showNowPlaying || self.tonight != nil,
+                                             dialogOverSheet: self.tonight != nil
+                                                && self.windowActivity.isPresentingOverSheet,
+                                             assistiveTech: assistive) {
+            case .closeSheet:
                 self.showNowPlaying = false
+                self.tonight = nil
                 withAnimation(.easeInOut(duration: 0.8)) { self.nightDimmed = true }
             case .drop: withAnimation(.easeInOut(duration: 0.8)) { self.nightDimmed = true }
             case .wait: self.scheduleDim()   // a sheet or dialog is up: it would stay lit on black
@@ -199,10 +279,13 @@ struct ContentView: View {
         ZStack(alignment: .bottom) {
             TabView(selection: $selectedTab) {
                 HomeView(audio: audio, mixStore: audio.mixStore, selectedTab: $selectedTab,
-                         nowPlayingPresented: showNowPlaying, miniPlayerTouches: miniPlayerTouches,
+                         rootPresenting: showNowPlaying || tonightUp || showOnRamp, miniPlayerTouches: miniPlayerTouches,
                          orbCenter: $orbCenter, tipCardDue: tipCardDue, morningLine: morningLine,
                          onLeaveTip: { showTipSheet = true },
                          onTipCardDeclined: { spendTipCard(); refreshAsks() },
+                         tonightUp: tonightUp, openTonight: { openTonight($0) },
+                         closeTonight: { closeTonight(then: $0) }, tonightEdge: tonightEdge,
+                         breatheThenBegin: breatheThenBegin,
                          onTipCardShown: markTipCardShown)
                     // Home reserves the bar's room only when the bar shows on Home (not on Sleep
                     // Home at rest). The screensaver fade doesn't count: HomeView freezes it.
@@ -219,7 +302,7 @@ struct ContentView: View {
                     .toolbar(homeScreensaver ? .hidden : .visible, for: .tabBar)
                 
                 LibraryView(audio: audio, queue: audio.queueManager, connectivity: audio.connectivity,
-                            mixStore: audio.mixStore)
+                            mixStore: audio.mixStore, request: $libraryRequest)
                     .environment(\.miniPlayerTop, miniPlayerTop)
                     .tabItem {
                         Label("Podcasts", systemImage: "music.note.list")
@@ -248,7 +331,7 @@ struct ContentView: View {
             ZStack {
                 if !miniPlayerHidden {
                     MiniPlayerView(audio: audio, progress: audio.playbackProgress, queue: audio.queueManager,
-                                   selectedTab: $selectedTab, showNowPlaying: $showNowPlaying)
+                                   selectedTab: $selectedTab, openPlayer: openPlayer)
                         .simultaneousGesture(TapGesture().onEnded { miniPlayerTouches &+= 1 })
                         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top in
                             miniPlayerTop = top
@@ -302,7 +385,40 @@ struct ContentView: View {
                     .onAppear { flashVeilCaption() }
             }
         }
-        // The mini-player's full player. Presented here, not from the bar, so it never depends on
+        // Tonight: Sounds, Listening and Ends in one sheet, from Home's rows or the mini-player.
+        .sheet(item: $tonight, onDismiss: {
+            let next = afterTonight
+            afterTonight = nil
+            // A follow-up (a cover, a confirm, another tab) is the person carrying on, not a break.
+            if let next { next() } else { naturalBreak() }
+        }) { opening in
+            TonightSheet(audio: audio, mixStore: audio.mixStore, page: $tonightPage,
+                         isPresented: Binding(get: { tonight != nil }, set: { if !$0 { tonight = nil } }),
+                         pal: pal, edge: tonightEdge, playAndStart: playTonight,
+                         openLibrary: openLibrary, onInteraction: { if !nightDimmed { scheduleDim() } },
+                         startsFull: opening.full)
+                .presentationDragIndicator(.visible)
+                // Over Home the scene shows dimly through, and at half height it stays live and the
+                // orb tappable, as the mixer's did. Over a page of text it's solid, and the page
+                // behind takes no taps.
+                .presentationBackground(pal.bg.opacity(selectedTab == 0 && !reduceTransparency ? 0.72 : 1))
+                .presentationBackgroundInteraction(selectedTab == 0 ? .enabled(upThrough: .medium) : .disabled)
+        }
+        .fullScreenCover(isPresented: $showOnRamp) {
+            BreathingOnRampView(
+                onBegin: {
+                    showOnRamp = false
+                    let start = pendingStart
+                    pendingStart = nil
+                    start?()
+                },
+                onCancel: {
+                    showOnRamp = false
+                    pendingStart = nil
+                }
+            )
+        }
+        // The full player in Focus (and with the Tonight Home off). Presented here, not from the bar, so it never depends on
         // the bar being rendered.
         .sheet(isPresented: $showNowPlaying, onDismiss: naturalBreak) {
             NowPlayingSheet(audio: audio, queue: audio.queueManager, progress: audio.playbackProgress,
@@ -355,13 +471,20 @@ struct ContentView: View {
             timerWasActive = active
             if !nightDimmed { scheduleDim(timerActiveNow: active) }
         }
-        // Opening the full player is a bedside screen on an untimed night: arm the veil. The tap
-        // that opened it ran before the sheet was up, while the veil wasn't allowed.
+        // Opening the player is a bedside screen on an untimed night: arm the veil. The tap that
+        // opened it ran before the sheet was up, while the veil wasn't allowed.
+        .onChange(of: tonight?.id) { _, id in
+            if id != nil, !nightDimmed { scheduleDim() }
+        }
         .onChange(of: showNowPlaying) { _, up in
             if up, !nightDimmed { scheduleDim() }
         }
         .onChange(of: audio.focusMode) { _, focus in
-            if focus { cancelDim(); withAnimation(.easeInOut(duration: 0.4)) { nightDimmed = false } }
+            if focus {
+                cancelDim()
+                withAnimation(.easeInOut(duration: 0.4)) { nightDimmed = false }
+                tonight = nil   // Sleep's sheet; Focus has its own mixer and player
+            }
             // Into Sleep with the sound still going: that's a night starting, so arm the veil.
             else if !nightDimmed { scheduleDim() }
             refreshAsks()
@@ -505,7 +628,8 @@ struct ContentView: View {
             tipCardShownToday: sameDay(tipCardShownOn, now),
             tipCardShowing: SessionGuards.tipCardShowing(
                 onHomeTab: selectedTab == 0, focusMode: audio.focusMode, hasCompletedFirstRun: hasCompletedFirstRun,
-                hasSeenNightRingTip: hasSeenNightRingTip, tipCardDue: tipCardDue, sessionActive: sessionBusy),
+                hasSeenNightRingTip: hasSeenNightRingTip, tipCardDue: tipCardDue, sessionActive: sessionBusy,
+                tonight: AppConfig.tonightHomeEnabled),
             playing: sessionBusy, veilDown: nightDimmed, now: now, lastNightEnd: lastNightEnd) else { return }
         ratingAskedVersion = AppInfo.version
         ratingAskedOn = now.timeIntervalSince1970
@@ -527,6 +651,11 @@ private struct VeilGlance: View {
     let pal: Palette
 
     private var text: String {
+        // The Tonight Home says time left the way its Ends row does ("38 min left").
+        if AppConfig.tonightHomeEnabled {
+            return TonightWords.glance(remaining: sleepTimer.timerRemaining, inTail: sleepTimer.inTail,
+                                       endOfEpisode: sleepTimer.isEndOfEpisode, playing: playing)
+        }
         guard playing else { return "Sounds off" }
         return NightLine.timerText(remaining: sleepTimer.timerRemaining, inTail: sleepTimer.inTail,
                                    endOfEpisode: sleepTimer.isEndOfEpisode, playing: true,

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Pure geometry and rules for the night ring (unit-tested). The dial is 120 minutes around:
 /// 12 o'clock is 0 ("All night", no timer), lengths run clockwise and snap to 5.
-enum NightRingMath {
+nonisolated enum NightRingMath {
     static let dialMinutes = 120
     static let step = 5
 
@@ -78,12 +78,46 @@ enum NightRingMath {
     static func storable(_ minutes: Int) -> Double { Double(max(0, min(dialMinutes, minutes))) }
 
     static func spoken(minutes: Int) -> String { minutes == 0 ? "All night" : "\(minutes) minutes" }
+
+    // MARK: Ticks
+
+    /// One tick on the dial: its minutes, its angle (radians clockwise from 12 o'clock), and
+    /// whether it's a long one.
+    struct Tick: Equatable {
+        let minutes: Int
+        let angle: Double
+        let long: Bool
+    }
+
+    static let tickEvery = 15
+
+    /// One tick every 15 minutes, eight round the two-hour dial, the ones at 12 o'clock and on each
+    /// half hour a little longer. No numbers: while dragging, the centre already shows the minutes.
+    static var ticks: [Tick] {
+        stride(from: 0, to: dialMinutes, by: tickEvery).map { m in
+            Tick(minutes: m, angle: fraction(forMinutes: Double(m)) * 2 * .pi, long: m % 30 == 0)
+        }
+    }
+
+    /// Room between a tick's outer end and the track's centre line: clear of the arc's stroke.
+    static let tickInset: CGFloat = 6
+    static let shortTick: CGFloat = 5
+    static let longTick: CGFloat = 9
+
+    /// Where a tick starts and ends, as distances from the centre: just inside the track (and the
+    /// arc drawn on it), pointing at the centre, clear of the orb's disc.
+    static func tickSpan(long: Bool, trackRadius: CGFloat) -> (inner: CGFloat, outer: CGFloat) {
+        let outer = trackRadius - tickInset
+        return (outer - (long ? longTick : shortTick), outer)
+    }
 }
 
 /// The night ring around the Sleep orb: the night-length setting and, while a timer runs, the
-/// night left. Drag the handle to set it; Play honours it (HomeView). A dim ember arc on a faint
-/// track, never brighter than the orb it circles. Observes the timer itself (like BumpTimerButton)
-/// so the 1 Hz countdown re-renders only this leaf, never HomeView.
+/// night left. Drag the handle to set it; Play honours it (HomeView). A dim hairline track with a
+/// tick every quarter hour, the ember arc (`EmberArc`, the glance's own drawing) and a cream handle
+/// with an amber rim; never brighter than the orb it circles. All night has no arc: the handle
+/// rests at 12 o'clock and the ticks say it can be set. Observes the timer itself (like
+/// BumpTimerButton) so the 1 Hz countdown re-renders only this leaf, never HomeView.
 struct NightRing: View {
     @ObservedObject var sleepTimer: SleepTimerService
     let pal: Palette
@@ -93,6 +127,9 @@ struct NightRing: View {
     /// True while a ring drag is live, so Home's left/right scene swipe stands down.
     @Binding var dragging: Bool
     let openOptions: () -> Void
+    /// False while the Tonight sheet is up: the ring, shrunk above it, shows the length and can't
+    /// be dragged (the Ends page sets it then).
+    var adjustable = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dragMinutes: Int?
@@ -115,6 +152,13 @@ struct NightRing: View {
     static let frameSize: CGFloat = 250
     static let line: CGFloat = 4
     private static let handleSlop: CGFloat = 34
+    /// The track and the ticks: a hairline in the dim tone, clearly there on the sky (today's
+    /// 8% cream nearly wasn't) and still dimmer than the dim text. Settled on the phone in a dark
+    /// room (TESTING.md §AD); if both together are too much, the fallback is a dotted track.
+    static let trackOpacity = 0.3
+    static let trackLine: CGFloat = 1.5
+    /// The handle: 21 pt (14 pt before), within the brief's 20 to 22.
+    static let handleSize: CGFloat = 21
     private var radius: CGFloat { (Self.ringSize - Self.line) / 2 }
 
     private var timerActive: Bool { sleepTimer.timerRemaining > 0 }
@@ -156,19 +200,21 @@ struct NightRing: View {
     var body: some View {
         let frac = NightRingMath.fraction(forMinutes: shownMinutes)
         let theta = frac * 2 * .pi
+        let held = locked || !adjustable
         ZStack {
             Circle()
-                .stroke(pal.text.opacity(0.08), lineWidth: Self.line)
+                .stroke(pal.dim.opacity(Self.trackOpacity), lineWidth: Self.trackLine)
                 .frame(width: Self.ringSize, height: Self.ringSize)
-            Circle()
-                .trim(from: 0, to: CGFloat(frac))
-                .stroke(pal.accent.opacity(0.55), style: StrokeStyle(lineWidth: Self.line, lineCap: .round))
-                .rotationEffect(.degrees(-90))
+            RingTicks(trackRadius: radius)
+                .stroke(pal.dim.opacity(Self.trackOpacity),
+                        style: StrokeStyle(lineWidth: Self.trackLine, lineCap: .round))
                 .frame(width: Self.ringSize, height: Self.ringSize)
+            // The glance's ember drawing, at the ring's strength: its leading end a little brighter.
+            EmberArc(fraction: frac, color: pal.accent, arcOpacity: 0.55, emberOpacity: 0.8)
             Circle()
-                .fill(pal.text.opacity(locked ? 0.3 : (dragMinutes == nil ? 0.7 : 0.9)))
-                .frame(width: 14, height: 14)
-                .overlay(Circle().stroke(pal.accent.opacity(0.5), lineWidth: 1))
+                .fill(pal.text.opacity(held ? 0.3 : (dragMinutes == nil ? 0.7 : 0.9)))
+                .frame(width: Self.handleSize, height: Self.handleSize)
+                .overlay(Circle().strokeBorder(pal.accent.opacity(held ? 0.3 : 0.7), lineWidth: 1.5))
                 .offset(x: radius * sin(theta), y: -radius * cos(theta))
             if let d = dragMinutes {
                 readout(d)
@@ -191,9 +237,11 @@ struct NightRing: View {
         .accessibilityLabel("Sleep timer")   // the sheet's name for the same setting
         .accessibilityValue(spokenValue)
         .accessibilityHint(locked ? "Locked while the night fades out."
+                                  : !adjustable ? "Set it on the Ends page."
+                                  : sleepTimer.givesMoreMinutes ? "Swipe up or down to change. Play gives 15 more minutes."
                                   : "Swipe up or down to change. Play uses this length.")
         .accessibilityAdjustableAction { direction in
-            guard !locked else { return }
+            guard !locked, adjustable else { return }
             switch direction {
             case .increment: stage(NightRingMath.adjusted(gridMinutes, up: true))
             case .decrement: stage(NightRingMath.adjusted(gridMinutes, up: false))
@@ -262,7 +310,7 @@ struct NightRing: View {
                     // stray brush across the ring at 2am does nothing.
                     let handle = handlePoint(fraction: NightRingMath.fraction(forMinutes: shownMinutes), center: center)
                     let d = hypot(value.startLocation.x - handle.x, value.startLocation.y - handle.y)
-                    guard !locked, d <= Self.handleSlop else { rejected = true; return }
+                    guard !locked, adjustable, d <= Self.handleSlop else { rejected = true; return }
                     dragging = true
                     let start = Int((shownMinutes / Double(NightRingMath.step)).rounded()) * NightRingMath.step
                     dragStart = start
@@ -290,6 +338,7 @@ struct NightRing: View {
 
     private func commit(_ minutes: Int) {
         lengthMinutes = NightRingMath.storable(minutes)
+        sleepTimer.forgetRunOut()   // a length just picked beats 15 more minutes
         switch NightRingMath.commit(minutes: minutes, playing: playing, timerActive: timerActive) {
         case .start(let m):
             sleepTimer.startSleepTimer(minutes: m)
@@ -300,6 +349,22 @@ struct NightRing: View {
         case .none:
             UIImpactFeedbackGenerator(style: .soft).impactOccurred()
         }
+    }
+}
+
+/// The ring's tick marks (`NightRingMath.ticks`), drawn as one path.
+private struct RingTicks: Shape {
+    let trackRadius: CGFloat
+    func path(in rect: CGRect) -> Path {
+        let c = CGPoint(x: rect.midX, y: rect.midY)
+        var p = Path()
+        for tick in NightRingMath.ticks {
+            let span = NightRingMath.tickSpan(long: tick.long, trackRadius: trackRadius)
+            let dx = CGFloat(sin(tick.angle)), dy = CGFloat(-cos(tick.angle))
+            p.move(to: CGPoint(x: c.x + dx * span.outer, y: c.y + dy * span.outer))
+            p.addLine(to: CGPoint(x: c.x + dx * span.inner, y: c.y + dy * span.inner))
+        }
+        return p
     }
 }
 
@@ -342,10 +407,13 @@ struct NightLine: View {
         return lengthMinutes >= 5 ? "\(Int(lengthMinutes))m" : "All night"
     }
 
+    /// What Play will time: the ring's length, or 15 minutes once the night's timer has run out.
+    private var playLength: Double { sleepTimer.lengthOnPlay(ring: lengthMinutes) }
+
     private var text: String {
         let t = Self.timerText(remaining: sleepTimer.timerRemaining, inTail: sleepTimer.inTail,
                                endOfEpisode: sleepTimer.isEndOfEpisode, playing: playing,
-                               lengthMinutes: lengthMinutes)
+                               lengthMinutes: playLength)
         return playing ? t : "\(resumeText) · \(t)"
     }
 
@@ -353,7 +421,7 @@ struct NightLine: View {
     private var spokenText: String {
         let t = Self.timerText(remaining: sleepTimer.timerRemaining, inTail: sleepTimer.inTail,
                                endOfEpisode: sleepTimer.isEndOfEpisode, playing: playing,
-                               lengthMinutes: lengthMinutes)
+                               lengthMinutes: playLength)
         let words = Self.spoken(t)
         return playing ? words : "\(resumeText.replacingOccurrences(of: " · ", with: ", ")), \(words)"
     }

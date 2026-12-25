@@ -306,7 +306,8 @@ struct PodcastDetailView: View {
 
                 if let target {
                     let remaining = TonightShelf.remaining(duration: target.episode.duration, position: target.position)
-                    let cue = PodcastText.nightCue(remaining: remaining, nightMinutes: nightLength, focusMode: focusMode)
+                    let cue = PodcastText.nightCue(remaining: remaining,
+                                                   nightMinutes: audio.sleepTimer.lengthOnPlay(ring: nightLength), focusMode: focusMode)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(target.episode.title)
                             .foregroundColor(pal.dim)

@@ -485,6 +485,12 @@ struct ChipRow: View {
     let labels: [String: String]?
     @Binding var selection: String
     let palette: Palette
+    /// The Tonight sheet's chips are 15 pt (`Font.app(.subheadline)`); the mixer drawer's keep
+    /// today's caption size.
+    var font: Font = .system(.caption, design: .rounded).bold()
+    /// Whether the picked chip wears the ember. Amber means on: a row that's off shows its pick in
+    /// cream on the faint capsule instead (the Tonight sheet keeps an off row's choices open).
+    var selectionLit = true
     @Namespace private var pill
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -499,7 +505,7 @@ struct ChipRow: View {
                         UISelectionFeedbackGenerator().selectionChanged()
                     }) {
                         Text((labels?[key] ?? key).capitalized)
-                            .font(.system(.caption, design: .rounded).bold())
+                            .font(font)
                             .padding(.horizontal, UI.lg).padding(.vertical, 10)
                             // Selected label is bright cream (legible over its own dim tint —
                             // accent-on-accent tint fell below AA); the lit gradient border + tint
@@ -507,7 +513,7 @@ struct ChipRow: View {
                             .foregroundColor(isSel ? palette.text : palette.dim)
                             .background {
                                 if isSel {
-                                    EmberCapsule(pal: palette)
+                                    EmberCapsule(pal: palette, lit: selectionLit)
                                         .matchedGeometryEffect(id: "chippill", in: pill)
                                 } else {
                                     EmberCapsule(pal: palette, lit: false)

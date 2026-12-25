@@ -1,7 +1,10 @@
 # Tonight: three rows and one sheet
 
 **Status:** design brief, confirmed by the user on 2026-11-29, with a second round of decisions the
-same day (below). Nothing is built. The build waits for PR #54 to merge.
+same day (below). Step 1 built 2026-12-03 on main after PR #55 (local commits on
+`claude/hungry-almeida-a30d17`, not pushed), on the phone since that day. Step 2 built 2026-12-22 on
+top of it (local commits on `claude/tonight-listening-page`, pushed 2026-12-23), on the phone since
+2026-12-22 (TESTING.md §AF owed). See the two "As built" sections.
 **Source:** the whole-app critique of 2026-11-29 (26/40), first priority issue: "one night, three
 apps". Product record: `PRODUCT.md`.
 
@@ -454,9 +457,114 @@ their fonts, brightness and stray details are not the design.
 
 ## Open
 
-- Whether the full-height player keeps its 150 pt artwork. A generated picture of the page without
+- **Answered 2026-12-22: drop it**, the small artwork at both heights. The question was whether the
+  full-height player keeps its 150 pt artwork. A generated picture of the page without
   it showed the player, the queue and five recent episodes on one screen; with it, the list the
   user picks from every night starts lower. Recommendation: drop it and keep the small artwork at
-  both heights. It changes a surface the user has today, so it is theirs to decide.
+  both heights. It changes a surface the user had, so it was theirs to decide.
 - Matching episodes' loudness automatically would remove the nightly rebalance. Revisit after a
   week with "Soften loud moments". This is an audio change and would need its own phone pass.
+
+## As built: step 1 (2026-12-03)
+
+Built from main at `805c78e` (PR #55 merged), behind `AppConfig.tonightHomeEnabled` (on). Where the
+build differs from the text above, and why. Simulator-checked (iOS 26.5, test-audit-iPhone).
+
+**On the phone since 2026-12-03, 07:12 EST:** a Debug build of `afe1bc9` (the branch tip),
+installed over the brightness build (`585476c`, all of it in main) with the library, queue, mixes,
+saved places, settings and night records in place (the same 49 data files before and after). Not
+yet looked at there: TESTING.md §AD is owed.
+
+- **Listening's values.** As the table, plus two it didn't list: a live stream reads "Title… ·
+  live", and an episode played to its end and still loaded reads "Title… · finished". Up next is
+  "Up next: title…", cut at its end. "Add a podcast" reads the library file only when nothing is
+  loaded or queued (the one time it matters; the Podcasts tab owns that file).
+- **Sounds when only a podcast plays** reads "Off": the row is about sounds. At rest it names what
+  Play would start: the last mix (as "Resume · …" did), else on the first night the starter mix
+  (noise and binaural), else the noise bed.
+- **"Save mix", not "Save".** Beside a row of mix names a bare "Save" read like it belonged to the
+  chip before it. It's cream on a hairline capsule (only tappable), with a plus.
+- **The glance keeps "Ends with the episode"** where the Ends row says "With the episode": the
+  glance's line stands alone on black, so it says what ends. Every other value is the row's
+  ("38 min left", "Sounds easing out", "Sounds off" when nothing plays).
+- **The player's "Timer ends in…" line is unchanged.** The player is step 2's; it moves to the
+  shared phrase and becomes a jump to the Ends page there.
+- **Backdrop in Settings follows the mode,** as the rest of Settings does: in Sleep it lists the
+  Sleep scenes and sets Sleep's, in Focus Focus's. "Moving scenes" sits under it. Focus's mix drawer
+  keeps its own scene picker and Breathing row.
+- **The timer sheet is shared.** The Ends page is `TimerSelectionSheet(embedded: true)`, so the
+  type rule (rounded face, 15 pt chips and commit, 13 pt notes) reaches the old sheet too, and with
+  the switch off the old sheet hides its commit when nothing would change, rather than "Done".
+  Embedded, the chips read "15 min" (the old sheet keeps "15m"), "After this episode" is a chip
+  rather than its own button, and the commit for it reads "Stop after this episode", the player's
+  name for the same action. A commit closes the sheet, as the timer sheet's did.
+- **The ember's leading end is on the glance too.** The ring and the glance draw one `EmberArc`,
+  so the glance's ember gained the slightly brighter leading segment.
+- **Large text.** The rows are never capped: at the accessibility sizes the ring and orb drop to
+  70% and the rows stack their labels; if they still don't fit they scroll. Two things are capped,
+  as the old mode switcher was, with the Large Content Viewer: the sheet's page control (three
+  labels in one row) and the corner glyph.
+- **The sheet is HomeView's in step 1.** So the veil waits while it's up, as for any sheet; the
+  rule that closes an idle sheet so the veil can drop arrives with step 2's move to `ContentView`.
+  A row, the swipe up, the ring's "Timer options" action and a start that needs the breathing
+  on-ramp all go through the one sheet; a mode switch closes it first, then asks.
+- **No sheet-wide amber.** "+15 min" on the Ends page and "Add sound" are cream on the quiet
+  capsule; the current page in the header and a playing mix chip wear the ember tint, as the rule
+  says.
+- **The pure rules are `nonisolated`** (`TonightWords`, `TonightHeroFit`, and `NightRingMath`,
+  which `TonightWords` reads), like `PlayerClock`, so the tests compare them off the main actor.
+- **The tip card isn't held by the night-ring note** on this Home: the note is gone, so
+  `CoachmarkContent.current` and `SessionGuards.tipCardShowing` take `tonight` and skip it.
+- **A pick scrolls the commit into sight.** At half height on a 402 × 874 pt phone the Ends page
+  doesn't fit between the header and the faders, and its commit sat below the fold, behind them:
+  picking "30 min" showed nothing to press. A choice (a chip, or the fader let go) now scrolls the
+  commit up to just above the faders; the big value goes off the top, and the chosen chip still
+  says it. Opened at rest on All night, "Play all night" still waits below the fold; the orb does
+  the same thing.
+- **Captured on the simulator** (iOS 26.5, 402 × 874 pt, Sleep, the night sky): Home at rest and
+  playing, and the sheet at half height on Sounds (at rest and playing) and on Ends (All night,
+  then 30 min picked). The rows end about 25 pt above the tab bar. At half height the shrunk ring
+  clears the sheet's top by about 75 pt, whole. The brightest pixel the app draws is 229 luma
+  (Rec. 709) in every capture: the cream of the row values, the faders' knobs, the switch knob and
+  the commit's words. The ring at rest peaks at 176. Playing Home after its 3 s fade shows only the
+  scene (160), with the status bar hidden. The status bar and the idle tab icons are the system's
+  white, as the table above records.
+
+## As built: step 2 (2026-12-22)
+
+Built on step 1's branch, behind the same `AppConfig.tonightHomeEnabled`. What prompted it: "it's
+annoying to have to switch tabs to access the podcast player." From Sleep Home the Listening row
+now opens its page whether or not an episode is loaded, and an episode can be chosen and played
+there. **On the phone since 2026-12-22, about 11:22 EST:** a Debug build of `bfe7915` (local
+branch `claude/phone-tonight-step-2`: this plus `claude/timer-card-stays`), the same 126 data files
+before and after. Not yet looked at there: TESTING.md §AF is owed. Where the build differs from the text above, and why:
+
+- **No 150 pt artwork.** A 56 pt cover sits beside the title at both heights (the user's answer), so
+  the page is the same at half and full height and the list starts higher.
+- **The line under the title** is the show's name, and gives way to "Loading…" or a stream's
+  trouble. It and the scrubber's row keep their height, so the transport never moves under a thumb.
+- **Reorder and remove are in a quiet menu** at the end of each Up next row (Move up, Move down,
+  Remove from Up next). Today's three lit buttons per row leave a one-line title no room.
+- **Up next shows five, then "Show all".** Queues of hundreds exist, and Recent and Browse would
+  sit below all of it. Shuffle and Next stay in its heading, cream.
+- **"Recent from" follows the player,** then last night's episode, then the queue's head. With none
+  of them in the library it's the show with the newest episode, so a library always offers a pick.
+- **"Next" is offered only with nothing loaded.** With a player up, Next is the queue's.
+- **One undo at a time,** pinned above the faders for 8 seconds: "Back to 41:20" after a long scrub,
+  "Undo" after a removal, "Go back" after an episode replaced one that was playing. Go back returns
+  to where it was and puts the new episode back where it sat in the queue (or out of it). It's
+  offered only when the old episode is still in the queue or the library: the player can hold a
+  title-only stand-in, which mustn't be queued. Next offers it too.
+- **A pick scrolls back up** to the player, which now shows it.
+- **Browse and All episodes leave for the Podcasts tab** once the sheet has closed; "All episodes"
+  opens the show's page there and "Add a podcast" opens the Add sheet (`LibraryRequest`).
+- **The page reads library.json itself,** off the main thread, and never writes it. Nothing that
+  depends on it shows until it's read, so "Add a podcast" can't flash over a full library.
+- **Ownership.** `ContentView` owns the sheet, the breathing on-ramp and what follows the sheet's
+  close (`closeTonight(then:)`); `SessionStart` holds how a session begins, for Home and the Ends
+  page alike. From the mini-player the sheet opens at full height, solid, and the page behind takes
+  no taps; over Home it stays see-through and live at half height.
+- **An idle sheet closes for the veil** on any page (`SessionGuards.veilTimeout`, `.closeSheet`). A
+  dialog over it ("Name your mix") still makes the veil wait, as do VoiceOver and Switch Control.
+- **The old player stays** (`NowPlayingSheet`, with its own timer sheet) for Focus and for Sleep with
+  the switch off. In Sleep nothing opens it.

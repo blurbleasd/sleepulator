@@ -131,8 +131,8 @@ enum SleepTimerCardRule {
 ///    as audio is actually playing the app isn't suspended, so this is what really carries the
 ///    fade + stop through a locked night.
 /// 3. `reconcileIfExpired()` on foreground — catches a deadline that passed while suspended.
-///    A tick that finds one `overdueAfter` late (the first after a Play) stops the same way:
-///    reconciled, ended at the deadline.
+///    A tick that finds one `overdueAfter` late, or an interruption's end, stops the same way:
+///    reconciled, ended at the deadline. A person's Play closes it without a stop, and plays.
 /// 4. `NotificationBackstopScheduler` — out-of-process, quiet notification; last resort.
 /// The unguarded case: iOS suspends the app *with audio somehow still owed a stop* and the user
 /// never foregrounds it. That requires the audio path to already be dead (no tap ticks), so
@@ -211,7 +211,10 @@ final class SleepTimerService: ObservableObject {
     /// fade, the episode's end, a deadline passed while suspended, found on the foreground or by
     /// the first tick after a Play), so none can miss a step.
     /// `endedAt` is when the night really ended, if earlier than now.
-    private func fireTerminalStop(_ reason: String, endedAt: Date? = nil, reconciled: Bool = false) {
+    /// `stopping` is false only for a Play that found the timer already over
+    /// (`endOverdueTimerBeforePlay`): nothing sounds yet, and a stop would undo that Play.
+    private func fireTerminalStop(_ reason: String, endedAt: Date? = nil, reconciled: Bool = false,
+                                  stopping: Bool = true) {
         if timerRemaining != 0 { timerRemaining = 0 }
         didFire = true
         Log.timer.notice("terminal stop: \(reason, privacy: .public)")
@@ -220,8 +223,70 @@ final class SleepTimerService: ObservableObject {
         // Before stopAllFn: stopping everything reports a pause on the session edge, and the
         // night journal must hear "ended by the timer" first, or it closes the night as a pause.
         onTerminalStop?(kind == .endOfEpisode, reconciled, end)
-        stopAllFn?()
+        if stopping { stopAllFn?() }
         cancelTimer()
+        ranOutAt = end   // after cancelTimer, which forgets it
+    }
+
+    // MARK: 15 more minutes (docs/designs/GLANCE-MORE-TIME-AND-VOLUME.md)
+    /// When the night's last timer ran out, until a person cancels, stops or picks a length, or a
+    /// session starts. A Play later that night gets 15 minutes (`SessionGuards.givesMoreMinutes`).
+    /// Kept across a relaunch: silent after the stop, the app is suspended and iOS may end it
+    /// before that Play. Rarely changes, so publishing it is cheap.
+    @Published private(set) var ranOutAt: Date? {
+        didSet {
+            guard ranOutAt != oldValue else { return }
+            if let ranOutAt { defaults?.set(ranOutAt, forKey: Self.ranOutKey) } else { defaults?.removeObject(forKey: Self.ranOutKey) }
+        }
+    }
+    /// This phone's memory of tonight, so not in `Backup.kinds`.
+    static let ranOutKey = "sleepTimerRanOutAt"
+    private let defaults: UserDefaults?
+
+    /// Nothing is stored in a test host or a UI-test run: one test's stop must not shorten another's
+    /// Play. A test of the storing passes its own suite.
+    init(defaults: UserDefaults? = AppInfo.isUnitTestHost || AppInfo.isUITestRun ? nil : .standard) {
+        self.defaults = defaults
+        ranOutAt = defaults?.object(forKey: Self.ranOutKey) as? Date
+    }
+
+    /// Whether a Play now gets 15 more minutes.
+    var givesMoreMinutes: Bool { SessionGuards.givesMoreMinutes(timerRanOutAt: ranOutAt, now: now()) }
+
+    /// What a Play from rest will time: `ring`, or 15 minutes once the night's timer has run out.
+    /// Whatever names the length at rest (Home's line, the Ends row) reads it through this.
+    func lengthOnPlay(ring: Double) -> Double { givesMoreMinutes ? Double(SessionGuards.moreMinutes) : ring }
+
+    /// The next Play goes by the ring: a person just picked a length, or a session took this one.
+    func forgetRunOut() { ranOutAt = nil }
+
+    /// A person pressed Play. If the timer's deadline passed while the sound was paused (earbuds
+    /// out, the app asleep), close that timer first, ended at its deadline, without stopping
+    /// anything: left running, its first tick stopped the sound a moment after the Play. Never
+    /// called for sound that comes back by itself (a call's end, Auto-Play). True if it closed one:
+    /// the owner must then see that the Play gets a timer (`AudioEngine.endOverdueTimerBeforePlay`).
+    func endOverdueTimerBeforePlay() -> Bool {
+        guard let ended = overdueSince else { return false }
+        fireTerminalStop("duration timer already over at Play", endedAt: ended, reconciled: true, stopping: false)
+        return true
+    }
+
+    /// A person started the podcast in the ambient tail: end the tail (the fade goes back to full)
+    /// and remember that the night's timer ran out, when the podcast stopped. True if it ended one:
+    /// the owner must then see that the Play gets a timer (`AudioEngine.readyForPodcastPlay`).
+    func endTailBeforePlay() -> Bool {
+        guard inTail, let end = sleepTimerEnd else { return false }
+        let ended = now().addingTimeInterval(end.timeIntervalSince(Date()) - tailDuration)
+        cancelTimer()
+        ranOutAt = ended   // after cancelTimer, which forgets it
+        return true
+    }
+
+    /// The deadline of a duration timer that has passed unstopped, on the scenes' clock (which
+    /// tests inject), or nil.
+    private var overdueSince: Date? {
+        guard kind == .duration, !didFire, let end = sleepTimerEnd, Date() >= end else { return nil }
+        return now().addingTimeInterval(-Date().timeIntervalSince(end))
     }
 
     private var sleepTimer: DispatchSourceTimer?
@@ -311,9 +376,13 @@ final class SleepTimerService: ObservableObject {
     // runtimes (CLAUDE.md, "Isolated deinits"). Only releases stored properties.
     nonisolated deinit {}
 
-    func startSleepTimer(minutes: Int) {
+    /// False for a "15 more minutes" timer: it fades out and stops, with no ambient tail.
+    private var allowsTail = true
+
+    func startSleepTimer(minutes: Int, allowsTail: Bool = true) {
         let base = nightProgress
         cancelTimer()
+        self.allowsTail = allowsTail
         timedBase = base
         kind = .duration
         let endDate = Date().addingTimeInterval(Double(minutes) * 60)
@@ -399,13 +468,13 @@ final class SleepTimerService: ObservableObject {
     /// run the terminal stop immediately. The end-of-episode timer needs no equivalent: its stop is
     /// driven by the playback clock, which resumes ticking — and fires `onQueueAdvance` at the true
     /// episode end — as soon as the player is foregrounded.
-    func reconcileIfExpired() {
-        guard kind == .duration, !didFire, let end = sleepTimerEnd else { return }
-        guard Date() >= end else { return }
-        // The night ended at the deadline, not now (on the scenes' clock, which tests inject).
-        let ended = now().addingTimeInterval(-Date().timeIntervalSince(end))
-        fireTerminalStop("duration timer expired while suspended (reconcile on foreground)", endedAt: ended,
-                         reconciled: true)
+    /// Also called when an interruption ends. Says whether it stopped anything.
+    @discardableResult
+    func reconcileIfExpired() -> Bool {
+        // The night ended at the deadline, not now.
+        guard let ended = overdueSince else { return false }
+        fireTerminalStop("duration timer expired while suspended (reconciled)", endedAt: ended, reconciled: true)
+        return true
     }
 
     /// Drive the end-of-episode timer from the podcast clock. Runs on the main queue (its caller
@@ -456,8 +525,8 @@ final class SleepTimerService: ObservableObject {
             if !self.didFire, remaining < -Self.overdueAfter {
                 // Found late, as the morning foreground finds one, and stopped the same way: no
                 // tail, the night ended at the deadline (on the scenes' clock), not at this Play,
-                // and never counts clean. (A Play that reaches the session edge first opens or
-                // resumes the night it ends; one that loses to this tick starts the ring's timer.)
+                // and never counts clean. A person's Play closes it first
+                // (`endOverdueTimerBeforePlay`), so this never undoes one.
                 let ended = self.now().addingTimeInterval(end.timeIntervalSince(Date()))
                 self.fireTerminalStop("duration timer found \(Int(-remaining))s past its deadline",
                                       endedAt: ended, reconciled: true)
@@ -466,7 +535,7 @@ final class SleepTimerService: ObservableObject {
             // Ambient tail (phase 1 → 2): with a tail configured and a podcast still in the
             // mix, stop only the podcast and extend the deadline — the bed plays on, fading
             // from its current level over the tail. The final stop fires at the new deadline.
-            if !self.inTail, !self.didFire, self.ambientTailFn() > 0, self.tailEligibleFn() {
+            if self.allowsTail, !self.inTail, !self.didFire, self.ambientTailFn() > 0, self.tailEligibleFn() {
                 self.beginTail()
                 return
             }
@@ -531,6 +600,8 @@ final class SleepTimerService: ObservableObject {
         sleepTimer = nil
         sleepTimerEnd = nil
         kind = .none
+        allowsTail = true
+        ranOutAt = nil
         timerRemaining = 0
         inTail = false
         tailStartMult = 1.0

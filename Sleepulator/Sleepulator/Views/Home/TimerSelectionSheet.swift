@@ -19,6 +19,16 @@ enum TimerCopy {
     /// Sleep player's chip.
     static let stopAfterEpisode = "Stop after this episode"
     static let stopAfterEpisodeSymbol = "text.append"
+
+    /// The Ends page's choice for the same timer, beside All night and the lengths.
+    static let afterThisEpisode = "After this episode"
+
+    /// What the end-of-episode timer does, said once (its fade is the same last ten minutes).
+    static func afterEpisode(tailMinutes: Int) -> String {
+        tailMinutes > 0
+            ? "The podcast stops at the episode's end. Your sounds carry on softly for \(tailMinutes) more."
+            : "Fades out as the episode ends, then stops."
+    }
 }
 
 struct TimerSelectionSheet: View {
@@ -29,7 +39,18 @@ struct TimerSelectionSheet: View {
     /// Home owns how a session begins (last mix, first-run bed, breathing on-ramp), so the sheet
     /// hands the choice back to it.
     let playAndStart: (_ minutes: Int?) -> Void
+    /// The Tonight sheet's Ends page: no title, close or scroll of its own (the sheet has them),
+    /// "15 min" chips, and "After this episode" as one of the choices instead of a button of its
+    /// own (docs/designs/TONIGHT-ROWS-AND-SHEET.md, "Ends page").
+    var embedded = false
+    /// A choice was made (a chip, or the fader let go). The Ends page scrolls the commit into sight
+    /// with it: at half height the commit sits below the fold, behind the pinned faders.
+    var onChoice: () -> Void = {}
+    /// The commit's scroll target, for `onChoice`.
+    static let commitID = "timerCommit"
     @AppStorage("timerMinutes") private var timerMinutes = 30.0
+    /// The Ends page's "After this episode" is picked (embedded only).
+    @State private var afterEpisode = false
     /// All night is selected. It opens selected when the ring is on All night, so the sheet agrees
     /// with Home's "… · All night" line that opened it. It used to open on its own stored 30 min,
     /// and its commit then set the ring to 30 for later nights too.
@@ -47,13 +68,58 @@ struct TimerSelectionSheet: View {
     private var timerActive: Bool { audio.sleepTimer.timerRemaining > 0 }
     private var playing: Bool { audio.isAnythingPlaying }
 
+    /// The end-of-episode timer may be offered: an episode with a known, finite length, playing
+    /// (it ticks off the playback clock, so set on a paused episode it never ran out).
+    private var episodeOffered: Bool {
+        audio.hasLoadedEpisode && audio.isPodPlaying && audio.podcastDuration.isFinite && audio.podcastDuration > 5
+    }
+    /// The Ends page has "After this episode" picked.
+    private var episodeChosen: Bool { embedded && afterEpisode && episodeOffered }
+    /// The tail only runs with a podcast loaded AND a sound bed on (SleepTimerService's
+    /// tailEligibleFn).
+    private var tailMinutes: Int {
+        audio.hasLoadedEpisode && (audio.noiseOn || audio.binauralOn) ? ambientTailMinutes : 0
+    }
+
+    /// The commit's words, or nil when it has nothing to change (no button then, never "Done").
+    private var commitTitle: String? {
+        if episodeChosen {
+            return audio.sleepTimer.isEndOfEpisode && timerActive ? nil : TimerCopy.stopAfterEpisode
+        }
+        return SessionGuards.timerCommitTitle(playing: playing, timerActive: timerActive, allNight: allNight)
+    }
+
     var body: some View {
-        // Scrolls, top-aligned. At the .medium detent the sheet is often taller than the detent (a
-        // podcast's tail row and episode button, a running timer's "Play all night", large text),
-        // and the old centred VStack pushed the title up under the drag indicator. Dragging up
-        // still grows the sheet to .large before the content scrolls.
-        ScrollView {
+        Group {
+            if embedded {
+                stack
+            } else {
+                // Scrolls, top-aligned. At the .medium detent the sheet is often taller than the
+                // detent (a podcast's tail row and episode button, a running timer's "Play all
+                // night", large text), and the old centred VStack pushed the title up under the
+                // drag indicator. Dragging up still grows the sheet to .large before the content
+                // scrolls.
+                ScrollView { stack.padding(.top, UI.xxl) }
+                    .scrollBounceBehavior(.basedOnSize)
+            }
+        }
+        // Open on what the ring shows: its length, or All night (0). The Ends page opens on a
+        // running end-of-episode timer as that.
+        .onAppear {
+            if nightLength >= 5 { timerMinutes = nightLength }
+            allNight = nightLength < 5
+            afterEpisode = embedded && audio.sleepTimer.isEndOfEpisode && timerActive
+        }
+        // Moving the slider picks a length. (It drops "After this episode" from the fader's own
+        // touch, below: this also fires for the length set on appear.)
+        .onChange(of: timerMinutes) { _, _ in allNight = false }
+        // Translucent sheet backdrop (see the presentationBackground at the call site) — the scene
+        // drifts behind rather than a flat fill.
+    }
+
+    private var stack: some View {
             VStack(spacing: UI.xl) {
+                if !embedded {
                 Text("Sleep timer")
                     .font(.title2.bold())
                     .foregroundColor(pal.text)
@@ -67,16 +133,17 @@ struct TimerSelectionSheet: View {
                         SheetCloseButton(pal: pal) { isPresented = false }
                             .padding(.trailing, UI.md)
                     }
+                }
 
                 // One confident value — the slider and the presets both drive this number. Replaces a
                 // "Fade out smoothly over…" caption *and* a separate "N minutes" line saying it twice.
                 HStack(alignment: .firstTextBaseline, spacing: UI.xs) {
-                    if allNight {
-                        Text("All night")
+                    if allNight || episodeChosen {
+                        Text(episodeChosen ? TimerCopy.afterThisEpisode : "All night")
                             .font(.system(size: heroSize, weight: .semibold, design: .rounded))
                             .foregroundColor(pal.text)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.6)
+                            .minimumScaleFactor(0.5)
                     } else {
                         Text("\(Int(timerMinutes))")
                             .font(.system(size: heroSize, weight: .semibold, design: .rounded))
@@ -89,17 +156,17 @@ struct TimerSelectionSheet: View {
                     }
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel(allNight ? "All night" : "\(Int(timerMinutes)) minutes")
+                .accessibilityLabel(episodeChosen ? TimerCopy.afterThisEpisode
+                                    : allNight ? "All night" : "\(Int(timerMinutes)) minutes")
 
                 // What actually happens at the end, said once. The Live Activity already promised
                 // "Audio fades out, then stops"; the sheet where you commit said nothing.
                 // A tail only runs with a podcast loaded AND a sound bed on (SleepTimerService's
                 // tailEligibleFn); say so only when it will.
-                Text(allNight ? TimerCopy.allNight
-                              : TimerCopy.consequence(minutes: Int(timerMinutes),
-                                                      tailMinutes: audio.hasLoadedEpisode && (audio.noiseOn || audio.binauralOn)
-                                                          ? ambientTailMinutes : 0))
-                    .font(.footnote)
+                Text(episodeChosen ? TimerCopy.afterEpisode(tailMinutes: tailMinutes)
+                     : allNight ? TimerCopy.allNight
+                     : TimerCopy.consequence(minutes: Int(timerMinutes), tailMinutes: tailMinutes))
+                    .font(.app(.footnote))
                     .foregroundColor(pal.dim)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
@@ -108,38 +175,50 @@ struct TimerSelectionSheet: View {
 
                 // Presets *select* a choice (they no longer fire-and-dismiss); nudging the slider
                 // after is one coherent flow ending in a single commit. All night sits on its own
-                // above the lengths: it's the other kind of choice, no countdown at all.
+                // above the lengths: it's the other kind of choice, no countdown at all. On the Ends
+                // page "After this episode" sits on its own below them, when it's offered.
                 VStack(spacing: UI.md) {
-                    chip("All night", selected: allNight, accessibilityLabel: "All night, no timer") {
+                    chip("All night", selected: allNight && !episodeChosen, accessibilityLabel: "All night, no timer") {
                         allNight = true
+                        afterEpisode = false
                     }
                     FoldingChipRow(values: [15, 30, 45, 60], spacing: UI.md) { mins in
-                        chip("\(mins)m", selected: !allNight && Int(timerMinutes) == mins,
+                        chip(embedded ? "\(mins) min" : "\(mins)m",
+                             selected: !allNight && !episodeChosen && Int(timerMinutes) == mins,
                              accessibilityLabel: "\(mins) minutes") {
                             timerMinutes = Double(mins)
                             allNight = false
+                            afterEpisode = false
+                        }
+                    }
+                    if embedded && episodeOffered {
+                        chip(TimerCopy.afterThisEpisode, selected: episodeChosen,
+                             accessibilityLabel: TimerCopy.afterThisEpisode) {
+                            afterEpisode = true
                         }
                     }
                 }
 
                 // The app's own fader, not the system slider: iOS 26's pure-white thumb was the
                 // brightest object on the 2am screen. Tap-to-set suits a settings-style length,
-                // and the 5-minute detents tick under the finger. Dimmed under All night; moving
-                // it picks a length again.
+                // and the 5-minute detents tick under the finger. Dimmed under All night (and
+                // "After this episode"); moving it picks a length again.
                 VolumeBar(value: $timerMinutes, accent: pal.accent, range: 5...120, thumbColor: pal.text,
-                          tapToSet: true, step: 5)
+                          tapToSet: true, step: 5, onEditingChanged: { editing in
+                              if editing { afterEpisode = false } else { onChoice() }
+                          })
                     .padding(.horizontal, 40)
-                    .opacity(allNight ? 0.4 : 1)
+                    .opacity(allNight || episodeChosen ? 0.4 : 1)
                     .accessibilityLabel("Timer length")
                     .accessibilityValue(allNight ? "Off, all night" : "\(Int(timerMinutes)) minutes")
 
                 // Ambient tail — only meaningful when a podcast is in the mix: at expiry (or the
                 // episode's end) the podcast stops and the noise bed keeps fading for this span.
                 // All night has no expiry, so it isn't offered then.
-                if audio.hasLoadedEpisode && !allNight {
+                if audio.hasLoadedEpisode && (!allNight || episodeChosen) {
                     VStack(spacing: 8) {
                         Text("Keep sounds going after the podcast stops")
-                            .font(.caption)
+                            .font(.app(.footnote))
                             .foregroundColor(pal.dim)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, UI.xxl)
@@ -149,8 +228,8 @@ struct TimerSelectionSheet: View {
                                 withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.85)) { ambientTailMinutes = mins }
                                 UISelectionFeedbackGenerator().selectionChanged()
                             }) {
-                                Text(mins == 0 ? "Off" : "+\(mins)m")
-                                    .font(.subheadline.weight(.semibold))
+                                Text(mins == 0 ? "Off" : embedded ? "+\(mins) min" : "+\(mins)m")
+                                    .font(.app(.subheadline, weight: .semibold))
                                     .padding(.horizontal, UI.md)
                                     .padding(.vertical, UI.sm)
                                     .foregroundColor(selected ? pal.text : pal.dim)
@@ -176,45 +255,53 @@ struct TimerSelectionSheet: View {
                 // silence did nothing but arm the night veil over a quiet room. All night sets the
                 // ring back to All night (the ring is the setting) and turns a running timer off;
                 // it replaces the separate "Play all night" button that showed only mid-timer.
-                Button(action: {
-                    if allNight {
-                        nightLength = 0
-                        if timerActive { audio.sleepTimer.cancelTimer() }
-                        if !playing { playAndStart(nil) }
-                    } else {
-                        let minutes = Int(timerMinutes)
-                        nightLength = Double(minutes)
-                        if playing { audio.sleepTimer.startSleepTimer(minutes: minutes) } else { playAndStart(minutes) }
+                // Nothing to change (already playing all night, or the episode's timer already
+                // set): no button. It never reads "Done".
+                if let commitTitle {
+                    Button(action: {
+                        audio.sleepTimer.forgetRunOut()   // a length just picked beats 15 more minutes
+                        if episodeChosen {
+                            audio.startEndOfEpisodeTimer()
+                        } else if allNight {
+                            nightLength = 0
+                            if timerActive { audio.sleepTimer.cancelTimer() }
+                            if !playing { playAndStart(nil) }
+                        } else {
+                            let minutes = Int(timerMinutes)
+                            nightLength = Double(minutes)
+                            if playing { audio.sleepTimer.startSleepTimer(minutes: minutes) } else { playAndStart(minutes) }
+                        }
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        isPresented = false
+                    }) {
+                        Text(commitTitle)
+                            .font(.app(.headline, weight: .bold))
+                            .multilineTextAlignment(.center)
+                            // Ember, like BumpTimerButton, not a solid amber slab (the brightest
+                            // surface on the 2am screen). A step stronger than a selected chip's
+                            // tint, and the only full-width fill here, so it still reads as the one
+                            // commit.
+                            .foregroundColor(pal.text)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .padding()
+                            .background(Capsule().fill(pal.accent.opacity(0.22)))
+                            .overlay(Capsule().strokeBorder(
+                                LinearGradient(colors: [pal.accent.opacity(0.75), pal.accent.opacity(0.2)],
+                                               startPoint: .top, endPoint: .bottom),
+                                lineWidth: 1))
                     }
-                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                    isPresented = false
-                }) {
-                    Text(SessionGuards.timerCommitTitle(playing: playing, timerActive: timerActive, allNight: allNight))
-                        .font(.headline.bold())
-                        .multilineTextAlignment(.center)
-                        // Ember, like BumpTimerButton, not a solid amber slab (the brightest
-                        // surface on the 2am screen). A step stronger than a selected chip's
-                        // tint, and the only full-width fill here, so it still reads as the one
-                        // commit.
-                        .foregroundColor(pal.text)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .padding()
-                        .background(Capsule().fill(pal.accent.opacity(0.22)))
-                        .overlay(Capsule().strokeBorder(
-                            LinearGradient(colors: [pal.accent.opacity(0.75), pal.accent.opacity(0.2)],
-                                           startPoint: .top, endPoint: .bottom),
-                            lineWidth: 1))
+                    .accessibilityHint(playing ? "" : allNight ? "Starts your mix with no timer" : "Starts your mix, then the timer")
+                    .padding(.horizontal, 40)
+                    .id(Self.commitID)
                 }
-                .accessibilityHint(playing ? "" : allNight ? "Starts your mix with no timer" : "Starts your mix, then the timer")
-                .padding(.horizontal, 40)
 
                 // "End of episode" — only when a podcast with a known, finite length is loaded (so
                 // the button can't silently no-op before the duration is known, or on a live stream).
                 // A genuinely different timer kind, so it stays its own one-tap action.
                 // Only while it plays: the end-of-episode timer ticks off the playback clock, so set
                 // on a paused episode it replaced the night's timer with one that never ran out.
-                if audio.hasLoadedEpisode, audio.isPodPlaying,
-                   audio.podcastDuration.isFinite, audio.podcastDuration > 5 {
+                // The Ends page offers it as a choice instead (above).
+                if !embedded && episodeOffered {
                     Button(action: {
                         audio.startEndOfEpisodeTimer()
                         isPresented = false
@@ -239,20 +326,8 @@ struct TimerSelectionSheet: View {
                 }
 
             }
-            .padding(.top, UI.xxl)
             .padding(.bottom, UI.lg)
             .frame(maxWidth: .infinity)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        // Open on what the ring shows: its length, or All night (0).
-        .onAppear {
-            if nightLength >= 5 { timerMinutes = nightLength }
-            allNight = nightLength < 5
-        }
-        // Moving the slider picks a length.
-        .onChange(of: timerMinutes) { _, _ in allNight = false }
-        // Translucent sheet backdrop (see the presentationBackground at the call site) — the scene
-        // drifts behind rather than a flat fill.
     }
 
     /// One chip style for both kinds of choice. Selected: a lit gradient border. Unselected: a
@@ -263,9 +338,10 @@ struct TimerSelectionSheet: View {
         Button(action: {
             withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.85)) { action() }
             UISelectionFeedbackGenerator().selectionChanged()
+            onChoice()
         }) {
             Text(title)
-                .font(.headline)
+                .font(.app(.headline))
                 .padding(.horizontal, UI.lg)
                 .padding(.vertical, 10)
                 .foregroundColor(selected ? pal.text : pal.dim)

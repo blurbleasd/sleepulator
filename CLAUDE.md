@@ -13,7 +13,7 @@ code a rule protects. If the two disagree, this file wins.
   Apple's iTunes Search (`ITunesSearchManager`) and StoreKit (tips). The PWA in `archive_webapp/`
   is archived. The server "Sleep Safe" proxy is replaced by the on-device Night Limiter
   (`AUDIO-LIMITER-SPEC.md`). `AppConfig` holds `nightLimiterEnabled` and `appleMusicEnabled`, off
-  for 1.0, and `focusModeEnabled`.
+  for 1.0, `focusModeEnabled`, and `tonightHomeEnabled` (on: the Tonight Sleep Home, below).
 - **Focus is the daytime mode** (`AppConfig.focusModeEnabled`, true): hidden 2026-11-27, back
   2026-11-29 as it was (`docs/designs/DAYTIME-MODE-FOCUS-BACK.md`). Scenes and the Pomodoro are
   frozen: fix only what breaks. The hide's code stays, so a Sleep-only app is one line away: with
@@ -30,11 +30,16 @@ code a rule protects. If the two disagree, this file wins.
 - **App** `Sleepulator/Sleepulator/`: `SleepulatorApp.swift` (entry), `Views/ContentView.swift`
   (the `TabView` root: Home / Podcasts / Settings), `Services/` (below), `Models/Models.swift`
   (`Podcast`, `Episode`, `SavedMix`, `NoiseType`), `PrivacyInfo.xcprivacy`, `Info.plist`.
-  - `Views/Home/`: the orb + `NightRing`, `NightEmber` (the veil glance's time-left arc),
-    `ModeSwitcher`, `MixDrawer`, `TimerSelectionSheet`, `Backdrops` (`ShootingStarView`,
-    `NightSkyMotion`). Night sky: `Views/NightSkyMetalView.swift` + `NightSkyShader.metal`.
-  - Pure, unit-tested rules: `SessionGuards`, `HomeScreensaverPolicy`, `MorningReadback`
-    (`Views/Home/`); `NowPlayingState`, `PlayerClock`, `NightLineCopy`
+  - `Views/Home/`: the orb + `NightRing`, `NightEmber` (the veil glance's time-left arc; its
+    `EmberArc` is the ring's arc too), `ModeSwitcher`, `MixDrawer`, `TimerSelectionSheet`,
+    `Backdrops` (`ShootingStarView`, `NightSkyMotion`). The Tonight Home: `TonightRows` (Sleep
+    Home's three rows, `ModeCornerButton`) and `TonightSheet` (the sheet, its Sounds and Ends
+    pages, the pinned faders, `TonightSheetEdge` + `TonightHeroFrame`), `TonightListeningPage` (its
+    player and choosing list), `SessionStart` (how a Sleep session begins, from Home or the sheet). Night sky:
+    `Views/NightSkyMetalView.swift` + `NightSkyShader.metal`.
+  - Pure, unit-tested rules: `SessionGuards`, `HomeScreensaverPolicy`, `MorningReadback`,
+    `TonightWords` (the rows', the Ends page's and the glance's words, spoken forms too),
+    `TonightHeroFit`, `NightRingMath` (its `ticks` too) (`Views/Home/`); `NowPlayingState`, `PlayerClock`, `NightLineCopy`
     (`Views/NowPlayingState.swift`); `LimiterChoice`, `StereoWidth`, `SettingsOrder`
     (`Views/SettingsRules.swift`); `SwitchDrag` (`Views/Components.swift`); `RateRowRule`,
     `FeedbackMessage` (`Views/TipJar.swift`);
@@ -58,6 +63,8 @@ code a rule protects. If the two disagree, this file wins.
     the shared files.
   - Hosted tests await the Task a controller call returns (`BackupControllerTests`); never a short
     poll on the main actor.
+  - The unit-test host shows an empty window, not `ContentView` (`SleepulatorApp`,
+    `AppInfo.isUnitTestHost`): a test that needs a view hosts it in its own window.
   - A test that starts a Pomodoro puts it on fakes first (`PomodoroService.onFakes()`): `start()`
     otherwise posts a real notification and requests a real Live Activity, and `Activity.request`
     can stall about 3 s in the test host.
@@ -68,6 +75,9 @@ code a rule protects. If the two disagree, this file wins.
   after adding a file).
   - Every UI test passes `-uiTestIsolated <true/>` (`AppInfo.isUITestRun`): a throwaway night
     journal and no rating prompt.
+  - The mode is picked from the corner button's menu (`XCUIApplication.pickMode`, in
+    `HomeLayoutUITests.swift`) and read off the first tab (`homeMode`). Tonight's rows are found by
+    identifier (`tonightSounds`, `tonightListening`, `tonightEnds`), the corner by `modeMenu`.
   - DEBUG-only launch seams, compiled out of release: `-uiTestTipProducts`, `-uiTestTipCardDue`,
     `-veilDelaySeconds` (15 s, `SessionGuards.veilDelay`), `-veilGlanceSeconds` (40 s,
     `SessionGuards.glanceHold(override:)`; a unit test pins the real 6 s + 2 s).
@@ -195,10 +205,30 @@ code a rule protects. If the two disagree, this file wins.
   however it started: orb, mixer, podcasts, lock screen/AirPods, Siri, widget. Never in Focus, for
   All night, or while a countdown runs. The timer sheet opens on the ring's value, All night
   included (an All night chip), and its commit sets the ring: "Play all night" (no timer, or turns
-  one off) or a length, "Play & start timer" with nothing playing (`timerCommitTitle`). The pure rules
+  one off) or a length, "Play & start timer" with nothing playing (`timerCommitTitle`); with
+  nothing to change (already playing all night) there is no commit, never a "Done". On the Tonight
+  Home it is the sheet's Ends page (`TimerSelectionSheet(embedded: true)` in `TonightEndsPage`):
+  "After this episode" is one of its choices, "+15 min" shows whenever a length runs, and in the
+  last ten minutes' fade or the tail the page says why the length can't change. The pure rules
   (`timerOnPlay`, the mode-switch confirm over a live session, "the night veil only drops over
   sound") live in `SessionGuards`: change them there, not in view code. Tests that start sessions
   set `engine.nightLengthProvider`.
+- **After the night's timer runs out, a Play gives 15 more minutes** (`SessionGuards.givesMoreMinutes`:
+  it ran out between 18:00 and 05:00, and it isn't 05:00 yet), with no ambient tail
+  (`startSleepTimer(allowsTail:)`), and never writes the ring's length.
+  - "Ran out" is `SleepTimerService.ranOutAt`, set by the terminal stop only. Any cancel, a person's
+    stop, a picked length (`forgetRunOut`) or a session start clears it. It's stored for a relaunch
+    (`sleepTimerRanOutAt`, this phone's: keep it OUT of `Backup.kinds`).
+  - A person's Play path that can run in the background calls `endOverdueTimerBeforePlay()` first (the
+    podcast's goes through `onResume`): it closes a timer that ran out while paused, or that timer's
+    next tick stops the Play. With a switch still on (an interrupted bed, a stalled podcast) it also
+    starts the new timer at the press, since no session edge follows. Sound that comes back by itself
+    never calls it: an interruption's end and a media-services reset reconcile the timer instead and
+    stay silent.
+  - A podcast start goes through `readyForPodcastPlay()`, which also ends the ambient tail and times
+    the Play by the same rule: cancelling the tail alone left the sound on all night.
+  - The Ends page's Play ends a countdown a pause left running first (`SessionStart`), so the length
+    just picked wins.
 - **All night gets a night too.** Untimed, `nightProgress` runs on the clock (`UntimedNight`:
   0 → 1 over 45 min from the session's start; a pause under 30 min keeps it, a longer one ends it;
   a switch to Focus ends it). Visual only: the audio fade never reads it. Views that darken with it
@@ -279,6 +309,34 @@ code a rule protects. If the two disagree, this file wins.
   suite on the newest runtime and the newest still-affected one.
 
 ## UI conventions
+- **Sleep Home is the Tonight Home** (`AppConfig.tonightHomeEnabled`;
+  `docs/designs/TONIGHT-ROWS-AND-SHEET.md`, step 1 built 2026-12-02, step 2 2026-12-22). Under the ring, three rows
+  about 24 pt above the tab bar: Sounds, Listening, Ends (`TonightRows`), worded by `TonightWords`;
+  at rest they say what Play would start. The rows that tick are leaves observing their own source
+  (`EndsRow` the sleep timer, `ListeningRow` `playbackProgress` and the queue), so HomeView and its
+  backdrop never re-render each second. Each row opens its page of the Tonight sheet, which
+  ContentView owns (`.sheet(item:)`, `TonightOpening`): Home opens it at half height, the
+  mini-player on other tabs on Listening at full height. What a sheet hands over to (a tab, a
+  cover, a confirm) goes through `closeTonight(then:)`. No Build mix, night line, layer pills, orb menu or mini-player on Sleep Home;
+  `BumpTimerButton` and the morning line stay. The mode switch is `ModeCornerButton` (top left,
+  both modes, a two-item menu, today's confirm). At half height the ring and orb shrink and lift
+  whole above the sheet (`TonightHeroFit`; HomeView holds `TonightSheetEdge` unobserved, only
+  `TonightHeroFrame` watches it) and the ring can't be dragged. At large text the ring shrinks
+  first, then the rows scroll; never cap their text. Backdrop is in Settings ▸ Display, Breathing
+  in Settings ▸ Sleep. With the flag off the old Sleep Home (Build mix, night line, mixer, timer
+  sheet, mini-player) still compiles and runs; Focus Home keeps its own layout but takes the corner
+  button.
+- **The Listening page** (`TonightListeningPage`) plays through the Podcasts tab's and player's own
+  calls (`resumeEpisode`, `PodcastQueueManager.playEpisode`, `skipToNextEpisode`), all from one
+  `start`, which offers "Go back" (`ListeningUndo`) when a playing episode was replaced. It reads
+  library.json off main and never writes it. `TonightShelf.choices` walks the whole library: run it
+  when its inputs change, never in a body (a volume drag publishes every frame). `NowPlayingSheet`
+  is Focus's, and Sleep's only with the flag off.
+- **Type and colour on new work.** The rounded face through `Font.app(_:weight:)` (`Theme.swift`):
+  15 pt (`.subheadline`) or more for anything acted on or glanced at, 13 pt (`.footnote`) for a
+  note, nothing at 11 or 12 pt. Amber means on (the ring's arc, a switch's track, the chosen chip,
+  the current page); only a surface's single commit keeps the ember tint. Tappable-only things
+  ("Add sound", "Save mix", "+15 min", chevrons, the corner button) are cream or dim.
 - **Mode palette everywhere.** Views use `Palette(focusMode:)`, so Focus is cool on every tab. A
   view that doesn't otherwise show engine state reads `@AppStorage("focusMode")` (AudioEngine
   writes it) instead of observing `audio`. `Palette(bedtime:)` is legacy (Sleep amber only).
@@ -294,7 +352,8 @@ code a rule protects. If the two disagree, this file wins.
     iOS 26 and later, so don't try), the back button and other glass buttons, the search field's
     glyph, alerts and the keyboard.
 - **Mini-player clearance is measured, not guessed.** ContentView hands each tab `\.miniPlayerTop`
-  (nil on Sleep Home unless an episode is loaded); a screen that ends at the bottom edge (a tab
+  (nil on Sleep Home: the Tonight Home never shows the bar; with `tonightHomeEnabled` off, nil
+  unless an episode is loaded); a screen that ends at the bottom edge (a tab
   root, a pushed show page) applies `.miniPlayerClearance()`; Home computes its own
   (`HomeView.homeClearance`). No fixed bottom spacers. On a full-bleed view, put
   `.onGeometryChange` *before* `.ignoresSafeArea()`. `HomeLayoutUITests` guards it.
@@ -310,16 +369,16 @@ code a rule protects. If the two disagree, this file wins.
 - **Dark-only.** `Info.plist` sets `UIUserInterfaceStyle = Dark` and a `UILaunchScreen` filled with
   `LaunchBackground`; `INFOPLIST_KEY_UILaunchScreen_Generation = NO`; ContentView forces `.dark`.
 - **Home's confirms can't present over a sheet.** Close the sheet, then ask
-  (`HomeView.requestMode`). Night-time confirms are `.alert`s with no `.destructive` role, never a
+  (`HomeView.requestMode` through `presentAfterMix`, which closes the mixer or the Tonight sheet). Night-time confirms are `.alert`s with no `.destructive` role, never a
   `confirmationDialog`.
 - **The night veil runs from the last touch.** ContentView drops it 60 s after the last touch
   anywhere in the window (`WindowActivity`: a recognizer that observes every touch, sheets included,
   and claims none; the pending countdown lives there, not in `@State`), over a playing Sleep
-  session: everywhere while a timer runs, only on Home or the Now Playing sheet for All night
+  session: everywhere while a timer runs, only on Home or a bedside sheet (Tonight, Now Playing) for All night
   (`SessionGuards.mayNightDim`), never under VoiceOver or Switch Control.
   - A sheet, dialog or full-screen cover makes it wait another round (`SessionGuards.veilTimeout`),
-    except an idle Now Playing sheet, which ContentView closes so the veil drops
-    (`.closeNowPlaying`; never under VoiceOver or Switch Control).
+    except an idle Tonight or Now Playing sheet, which ContentView closes so the veil drops
+    (`.closeSheet`; never under VoiceOver or Switch Control, nor with a dialog over Tonight).
   - The status bar and home indicator hide under the veil and the Sleep screensaver
     (`SessionGuards.hidesSystemOverlays`); Focus keeps its clock.
   - First tap: a 6 s glance (`VeilGlance`). Second tap wakes the controls (`SessionGuards.veilTap`:

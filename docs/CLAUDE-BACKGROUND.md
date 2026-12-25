@@ -85,6 +85,12 @@ Sections follow CLAUDE.md's order.
 Why the rules:
 - Temp-dir stores: every earlier test's objects write the shared files from their own queues,
   which `StorageManager.flush()` doesn't drain, and one queue write landed in a later test.
+- The empty test host: on CI's iOS 26.2 simulator the host died twice (2026-10-20, 2026-12-03) in a
+  test that was creating an `AudioEngine`. Both crash reports show Apple's `AURemoteIO::Initialize`
+  timing out on the simulator's audio service (`_ReportRPCTimeout`, then `abort`), not our code. On
+  2026-12-03 the same run stalled a one-second episode past its test's 10 s wait. The host was
+  drawing Home's night sky (5 to 21 fps) and running Home's own audio engine beside the tests.
+  Taking Home out lowers that load; it can't rule the timeout out.
 - Awaiting the controller's Task: the hosted app's first render can hold the main actor 10 s or
   more mid-test, and a 5 s poll ran out under it.
 - StoreKit on the command line: iOS 26 simulators hit "[SKTestSession] Error saving configuration
@@ -236,8 +242,8 @@ Why the rules:
 - **The night veil:** on other tabs with All night it would black out daytime listening. It's part
   of the root view, so it can't cover sheets; that's why it waits for them. The countdown changes
   on every touch, which is why it isn't `@State`. The glance shows the ember and the night line,
-  dim on black. A tap counts as the wake until the glance has faded. The idle Now Playing sheet is
-  closed because it's the brightest surface on the night screen; never under VoiceOver or Switch
+  dim on black. A tap counts as the wake until the glance has faded. The idle Tonight or Now Playing
+  sheet is closed because it's the brightest surface on the night screen; never under VoiceOver or Switch
   Control, which reach it without touches. XCUITest still lists SwiftUI elements hidden from
   accessibility (even Home's opacity-0 chrome), hence the Voice Control check; §M7 covers the
   mini-player because §Q.5 runs where the bar isn't rendered.

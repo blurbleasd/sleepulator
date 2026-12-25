@@ -62,7 +62,11 @@ enum SessionGuards {
         return firstSessionStarted ? .transport : .firstBed
     }
 
-    enum VeilTimeout: Equatable { case drop, wait, stand, closeNowPlaying }
+    /// The optional breathing wind-down comes before Sleep playback (never in Focus: a Pomodoro
+    /// starts now).
+    static func breathesFirst(onRamp: Bool, focusMode: Bool) -> Bool { onRamp && !focusMode }
+
+    enum VeilTimeout: Equatable { case drop, wait, stand, closeSheet }
 
     /// The 3am glance's timing: it shows for `glanceHold`, then fades over `glanceFade`.
     static let glanceHold: TimeInterval = 6
@@ -114,18 +118,19 @@ enum SessionGuards {
     /// then left that presentation lit on a black screen (a red "Switch to Focus?" at 2am). It
     /// waits another round instead, which also spares the untouched breathing exercise.
     ///
-    /// The exception is an idle Now Playing sheet: its artwork and transport are the brightest
-    /// surface on the night screen, and with no touch for the veil's minute nobody is using it, so
-    /// it closes and the veil drops (`.closeNowPlaying`).
+    /// The exception is an idle player: the Tonight sheet, or the old Now Playing one
+    /// (`idleSheetUp`). It's the brightest surface on the night screen, and with no touch for the
+    /// veil's minute nobody is using it, so it closes and the veil drops (`.closeSheet`). Not with
+    /// a dialog over it (`dialogOverSheet`, "Name your mix"): that waits, as any dialog does.
     ///
     /// Never under VoiceOver or Switch Control: they navigate without the touches that restart
     /// the countdown, so the veil dropped every minute mid-navigation (the same reason Home's
     /// screensaver stands down for them, `HomeScreensaverPolicy.mayFade`).
-    static func veilTimeout(mayDim: Bool, presenting: Bool, nowPlayingUp: Bool = false,
-                            assistiveTech: Bool = false) -> VeilTimeout {
+    static func veilTimeout(mayDim: Bool, presenting: Bool, idleSheetUp: Bool = false,
+                            dialogOverSheet: Bool = false, assistiveTech: Bool = false) -> VeilTimeout {
         guard mayDim, !assistiveTech else { return .stand }
         guard presenting else { return .drop }
-        return nowPlayingUp ? .closeNowPlaying : .wait
+        return idleSheetUp && !dialogOverSheet ? .closeSheet : .wait
     }
 
     /// Whether the status bar and home indicator go: under the veil, and under the Sleep
@@ -145,11 +150,32 @@ enum SessionGuards {
         return Int(length)
     }
 
+    /// What a Play gives once the night's timer has run out: the person is still awake.
+    static let moreMinutes = 15
+
+    /// Whether a Play now gets `moreMinutes`, not the ring's length: the night's last timer ran out
+    /// (`timerRanOutAt`: its own stop, or a deadline that passed while paused) in the same night,
+    /// 18:00 to 05:00 by the morning read-back's hours. An afternoon nap's timer never shortens
+    /// bedtime, and from 05:00 a Play is a new session.
+    static func givesMoreMinutes(timerRanOutAt: Date?, now: Date, calendar: Calendar = .current) -> Bool {
+        guard let ranOut = timerRanOutAt, ranOut <= now else { return false }
+        let hour = calendar.component(.hour, from: ranOut)
+        let evening = hour >= MorningReadback.nightFromHour
+        guard evening || hour < MorningReadback.nightUntilHour else { return false }
+        let day = calendar.startOfDay(for: ranOut)
+        guard let morning = calendar.date(byAdding: .day, value: evening ? 1 : 0, to: day),
+              let end = calendar.date(bySettingHour: MorningReadback.nightUntilHour, minute: 0, second: 0, of: morning)
+        else { return false }
+        return now < end
+    }
+
     /// The timer sheet's commit button. With nothing playing it starts the mix as well, so the
     /// timer can never be set against silence. With All night chosen it plays with no timer, or
-    /// turns a running timer off; already playing all night, it has nothing to change.
-    static func timerCommitTitle(playing: Bool, timerActive: Bool, allNight: Bool = false) -> String {
-        if allNight { return !playing || timerActive ? "Play all night" : "Done" }
+    /// turns a running timer off. Already playing all night it has nothing to change, so there is
+    /// no button (nil): it never reads "Done", which promised to keep a pick only a commit keeps
+    /// (docs/designs/TONIGHT-ROWS-AND-SHEET.md, "Ends page").
+    static func timerCommitTitle(playing: Bool, timerActive: Bool, allNight: Bool = false) -> String? {
+        if allNight { return !playing || timerActive ? "Play all night" : nil }
         if !playing { return "Play & start timer" }
         return timerActive ? "Restart timer" : "Start timer"
     }
@@ -192,10 +218,11 @@ extension SessionGuards {
     /// night-ring note ahead of it. A due card waiting behind those, or on another tab, isn't
     /// showing, so it never holds the rating back.
     static func tipCardShowing(onHomeTab: Bool, focusMode: Bool, hasCompletedFirstRun: Bool,
-                               hasSeenNightRingTip: Bool, tipCardDue: Bool, sessionActive: Bool) -> Bool {
+                               hasSeenNightRingTip: Bool, tipCardDue: Bool, sessionActive: Bool,
+                               tonight: Bool = false) -> Bool {
         onHomeTab && CoachmarkContent.current(focusMode: focusMode, hasCompletedFirstRun: hasCompletedFirstRun,
                                               hasSeenNightRingTip: hasSeenNightRingTip, tipCardDue: tipCardDue,
-                                              sessionActive: sessionActive) == .tip
+                                              sessionActive: sessionActive, tonight: tonight) == .tip
     }
 
     /// Whether the tip card is due on Sleep Home. It waits (never lapses) while anything plays,

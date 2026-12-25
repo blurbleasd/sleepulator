@@ -14,6 +14,12 @@ struct SettingsView: View {
     @AppStorage("autoNightDim") private var autoNightDim = true
     @AppStorage("breathingOnRamp") private var breathingOnRamp = false
     @AppStorage("ambientMotion") private var ambientMotion = true
+    /// The backdrop per mode, as Home reads it. Picked here now (Settings ▸ Display); the Tonight
+    /// sheet holds only sounds and levels. A sideways swipe on Home still cycles it.
+    @AppStorage("sceneSleep") private var sleepSceneId = "night-sky"
+    @AppStorage("sceneFocus") private var focusSceneId = "current"
+    /// Breathing on demand, moved here from the mixer (TONIGHT-ROWS-AND-SHEET.md).
+    @State private var showBreathing = false
 
     /// Export, Restore and Undo. Owned here, not by the Backup & support page, so a restore still
     /// finishes and reloads if that page is closed mid-way (see `BackupController`). A
@@ -241,6 +247,23 @@ struct SettingsView: View {
                           note: "While Sleep plays, the screen goes black a minute after your last touch. Tap once to glance, twice to wake.",
                           isOn: $autoNightDim)
             settingToggle("Start with a minute of breathing", note: "Then your mix starts on its own.", isOn: $breathingOnRamp)
+            // The same minute of breathing, any time, without starting the mix.
+            Button { showBreathing = true } label: {
+                HStack {
+                    label("Breathing exercise", note: "A minute of slow breaths, without starting your mix.")
+                    Spacer(minLength: UI.sm)
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(pal.dim)
+                        .accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Breathing exercise")
+            .accessibilityHint("A minute of slow breaths, without starting your mix.")
+            .fullScreenCover(isPresented: $showBreathing) {
+                BreathingView(isPresented: $showBreathing)
+            }
         } header: {
             header("Sleep")
         }
@@ -317,8 +340,18 @@ struct SettingsView: View {
         }
     }
 
+    /// The backdrop for the mode you're in: Settings follows the mode, as Home does.
+    private var backdrop: Binding<String> {
+        focusMode ? $focusSceneId : $sleepSceneId
+    }
+
     private var displaySection: some View {
         Section {
+            let mood: SceneMood = focusMode ? .focus : .sleep
+            choiceRow("Backdrop", note: "Behind Home. A sideways swipe on Home changes it too.",
+                      selection: backdrop, options: SceneRegistry.scenes(for: mood).map(\.id)) {
+                SceneRegistry.scene(id: $0, mood: mood).title
+            }
             settingToggle("Moving scenes", note: "Off holds the scene still: calmer, and easier on the battery.",
                           isOn: $ambientMotion)
         } header: {

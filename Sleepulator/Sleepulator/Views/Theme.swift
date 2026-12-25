@@ -38,6 +38,16 @@ enum NightDamping {
     }
 }
 
+/// The app's text styles: the rounded face, set here once rather than at each call. Anything acted
+/// on or read at a glance is `.subheadline` (15 pt) or larger; `.footnote` (13 pt) is for notes
+/// only; nothing uses `.caption` or `.caption2` (12 and 11 pt) on Home or the Tonight sheet
+/// (docs/designs/TONIGHT-ROWS-AND-SHEET.md, "Layout rules"). Dynamic Type scales each style.
+extension Font {
+    static func app(_ style: Font.TextStyle, weight: Font.Weight = .regular) -> Font {
+        .system(style, design: .rounded).weight(weight)
+    }
+}
+
 enum Theme {
     // Warm Dusk (default) — low-blue-light: amber accent on a warm near-black.
     static let gold     = Color(red: 0.91, green: 0.63, blue: 0.30) // amber #E8A04C

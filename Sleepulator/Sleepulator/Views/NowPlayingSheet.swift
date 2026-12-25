@@ -538,6 +538,9 @@ struct PlayerScrubber: View {
     let onInteraction: () -> Void
     /// A scrub that landed more than two minutes away, with where it started.
     let onLongJump: (_ fromSeconds: Double) -> Void
+    /// The time labels' size, and the side margin: the Tonight sheet's page has its own.
+    var labelFont: Font = .caption2
+    var inset: CGFloat = UI.xxl
 
     @State private var dragging = false
     @State private var scrubProgress: Double = 0
@@ -602,10 +605,10 @@ struct PlayerScrubber: View {
                 Spacer()
                 Text(duration > 0 ? "-" + PlayerClock.string(duration - elapsed) : "--:--")
             }
-            .font(.caption2).foregroundColor(pal.dim).monospacedDigit().lineLimit(1)
+            .font(labelFont).foregroundColor(pal.dim).monospacedDigit().lineLimit(1)
             .accessibilityHidden(true)
         }
-        .padding(.horizontal, UI.xxl)
+        .padding(.horizontal, inset)
         // A drag the system cancelled (the bar stopped taking touches, the episode changed) never
         // reports its end; don't leave the labels frozen on its last frame.
         .onChange(of: canSeek) { _, can in if !can { dragging = false } }

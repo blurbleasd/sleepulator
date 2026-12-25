@@ -30,6 +30,15 @@ struct CoachmarkContent: Equatable {
         briefMessage: "Drag its ring to set how long it plays.",
         pointsDown: true)
 
+    /// The Tonight Home's first-run card (docs/designs/TONIGHT-ROWS-AND-SHEET.md): the orb and the
+    /// three rows under it. Nothing points down; the rows are right below it.
+    static let tonight = CoachmarkContent(
+        icon: "hand.tap.fill",
+        title: "This is tonight",
+        message: "Tap the orb to start it. Tap a line to change the sounds, what you listen to, or when it ends.",
+        briefMessage: "Tap the orb to start. Tap a line to change it.",
+        pointsDown: false)
+
     static let nightRing = CoachmarkContent(
         icon: "moon.zzz",
         title: "The sleep timer moved",
@@ -52,12 +61,14 @@ struct CoachmarkContent: Equatable {
     /// Which tip Home shows, if any: never in Focus; the first-run card until it's retired; then
     /// the night-ring note once for upgraders (retiring the first-run card retires it too, since
     /// that copy already covers the ring); then the tip card when it's due, never over a playing
-    /// session (it waits for the next suitable open, design D6).
+    /// session (it waits for the next suitable open, design D6). On the Tonight Home (`tonight`)
+    /// the first-run card is `.tonight` and the night-ring note is gone: its words name Build mix.
     static func current(focusMode: Bool, hasCompletedFirstRun: Bool, hasSeenNightRingTip: Bool,
-                        tipCardDue: Bool = false, sessionActive: Bool = false) -> CoachmarkContent? {
+                        tipCardDue: Bool = false, sessionActive: Bool = false,
+                        tonight: Bool = false) -> CoachmarkContent? {
         if focusMode { return nil }
-        if !hasCompletedFirstRun { return .firstRun }
-        if !hasSeenNightRingTip { return .nightRing }
+        if !hasCompletedFirstRun { return tonight ? .tonight : .firstRun }
+        if !hasSeenNightRingTip && !tonight { return .nightRing }
         return tipCardDue && !sessionActive ? .tip : nil
     }
 
@@ -69,7 +80,7 @@ struct CoachmarkContent: Equatable {
     /// No other card retires this way: the night-ring note is about the ring, and the tip card
     /// waits for an answer. In Focus no card shows, so nothing retires there.
     static func startRetiresFirstRun(showing: CoachmarkContent?, beginsFromRest: Bool) -> Bool {
-        showing == .firstRun && beginsFromRest
+        (showing == .firstRun || showing == .tonight) && beginsFromRest
     }
 }
 
@@ -156,7 +167,7 @@ struct FirstRunCoachmark: View {
                 VStack(alignment: .leading, spacing: UI.xs) {
                     titleText
                     Text(content.briefMessage)
-                        .font(.caption)
+                        .font(.app(.footnote))
                         .foregroundColor(pal.dim)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityLabel(content.message)
@@ -183,7 +194,7 @@ struct FirstRunCoachmark: View {
 
     private var messageText: some View {
         Text(content.message)
-            .font(.caption)
+            .font(.app(.footnote))
             .foregroundColor(pal.dim)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -209,7 +220,7 @@ struct FirstRunCoachmark: View {
 
     private var tipFootnote: some View {
         Text(CoachmarkContent.tipFootnote)
-            .font(.caption2)
+            .font(.app(.footnote))
             .foregroundColor(pal.dim)
             .frame(maxWidth: .infinity, alignment: .trailing)
             .accessibilityHidden(true)               // read with the card's words

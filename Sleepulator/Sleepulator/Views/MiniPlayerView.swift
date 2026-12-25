@@ -9,10 +9,10 @@ struct MiniPlayerView: View {
     /// is loaded (user-action frequency — no re-render storm, same as NowPlayingSheet).
     @ObservedObject var queue: PodcastQueueManager
     @Binding var selectedTab: Int
-    /// Owned by ContentView so Home's screensaver knows the full player is up (it must not fade
-    /// Home, the tab bar and this bar behind the sheet). ContentView presents the sheet too: it
-    /// takes this bar out of the hierarchy while hidden, and a sheet here would close with it.
-    @Binding var showNowPlaying: Bool
+    /// Opens the full player: the Tonight sheet's Listening page in Sleep, Now Playing in Focus.
+    /// ContentView presents it: it takes this bar out of the hierarchy while hidden, and a sheet
+    /// here would close with it.
+    let openPlayer: () -> Void
     @ScaledMetric(relativeTo: .title) private var playGlyph: CGFloat = 32
 
     /// Mode-aware like Home: Focus is cool everywhere, not just on Home. Read from the persisted
@@ -142,7 +142,7 @@ struct MiniPlayerView: View {
             .accessibilityLabel("Skip forward \(Int(audio.skipInterval)) seconds")
 
             // Title region — a separate sibling button that opens Now Playing.
-            Button(action: { showNowPlaying = true }) {
+            Button(action: openPlayer) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(episode.title)
@@ -179,7 +179,7 @@ struct MiniPlayerView: View {
             .accessibilityShowsLargeContentViewer()
             .accessibilityLabel("Play queue")
 
-            Button(action: { showNowPlaying = true }) {
+            Button(action: openPlayer) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(next.title)
