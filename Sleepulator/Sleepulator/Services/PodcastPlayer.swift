@@ -458,6 +458,8 @@ final class PodcastPlayer: NSObject {
     /// night's timer the owner brings the bed back here. True means the press is dealt with (there
     /// was no episode to resume); false lets the podcast resume as usual.
     var onRemotePlay: (() -> Bool)?
+    /// The same for Pause: true when the owner paused what was playing instead of the podcast.
+    var onRemotePause: (() -> Bool)?
     
     private var currentUrl: String?
     private var currentId: String?
@@ -959,10 +961,22 @@ final class PodcastPlayer: NSObject {
         return resume()
     }
 
-    /// The earbuds' one button: `toggle()`, whose Play is a remote one.
+    /// The lock screen's and the earbuds' Pause. Mid-load there may be no AVPlayer yet (a first
+    /// load), but there's a load to hold.
+    func remotePause() -> Bool {
+        if onRemotePause?() == true { return true }
+        guard player != nil || isLoadingItem else { return false }
+        pause()
+        return true
+    }
+
+    /// The earbuds' one button: `toggle()`, whose Play is a remote one. In the ambient tail the
+    /// sounds are what plays, so it pauses them, as Pause does.
     func remoteToggle() -> Bool {
         let sounding = isLoadingItem ? playWhenLoaded : player?.timeControlStatus == .playing
-        return sounding ? toggle() : remotePlay()
+        if sounding { return toggle() }
+        if onRemotePause?() == true { return false }
+        return remotePlay()
     }
 
     @discardableResult
@@ -1411,10 +1425,7 @@ final class PodcastPlayer: NSObject {
             self?.remotePlay() == true ? .success : .commandFailed
         }
         center.pauseCommand.addTarget { [weak self] _ in
-            // Mid-load there may be no AVPlayer yet (a first load), but there's a load to hold.
-            guard let self = self, self.player != nil || self.isLoadingItem else { return .commandFailed }
-            self.pause()
-            return .success
+            self?.remotePause() == true ? .success : .commandFailed
         }
         center.togglePlayPauseCommand.addTarget { [weak self] _ in
             let _ = self?.remoteToggle()

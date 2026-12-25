@@ -292,6 +292,33 @@ final class HomeLayoutUITests: XCTestCase {
         XCTAssertTrue(ends.isHittable, "The Ends row is covered after returning to Sleep Home")
     }
 
+    /// The "keep sounds going" choice hid until an episode was loaded, so after every relaunch it
+    /// looked removed. At rest, with nothing loaded and the ring on All night, it's there and says
+    /// why it isn't doing anything.
+    /// Value: protects=the tail choice staying in sight; fails_when=the page hides it again;
+    /// why_new=its showing is view code, no pure rule; seam=none
+    @MainActor
+    func testEndsPageAlwaysOffersToKeepSoundsGoing() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-ambientMotion", "<false/>", "-uiTestIsolated", "<true/>",
+                               "-nightLengthMinutes", "<real>0</real>"]
+        app.launch()
+        XCTAssertTrue(app.buttons["modeMenu"].waitForExistence(timeout: 15), "No mode button on Home")
+        XCTAssertTrue(app.pickMode("Sleep"), "Couldn't switch Home to Sleep")
+
+        let ends = app.buttons["tonightEnds"]
+        XCTAssertTrue(ends.waitForExistence(timeout: 5), "No Ends row")
+        let off = app.buttons["Stop sounds with the podcast"]
+        // CI drops synthesized taps: check the page opened, and go round again.
+        for _ in 0..<3 where !off.exists {
+            if ends.isHittable { ends.tap() }
+            _ = off.waitForExistence(timeout: 5)
+        }
+        XCTAssertTrue(off.exists, "The Ends page hides the keep-sounds-going choice")
+        XCTAssertTrue(app.staticTexts["Applies when you pick a length."].exists, "It doesn't say why it does nothing")
+    }
+
     /// The Listening row opens its page of the Tonight sheet over Home, loaded episode or not: it
     /// used to switch to the Podcasts tab with nothing loaded. The page always ends in a way to the
     /// Podcasts tab ("Browse podcasts", or "Add a podcast" with no shows), and the header turns to

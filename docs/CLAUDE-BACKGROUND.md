@@ -175,6 +175,11 @@ Why the rules:
 - **The night ring:** All night (0) is the default so an update never starts timing anyone out.
   Resume, interruption and stall keep the running night. "Play & start timer" exists so a
   countdown never runs over silence.
+- **The two fades:** one fade used to serve both, and the tail went down from where it ended, so an
+  hour of "keep sounds going" began at 3% and read as silence (device, 2026-12-24). An episode merely
+  left loaded also earned a sounds-only night a tail; at 3% nobody heard it, at full level it would
+  have been an extra hour. In the tail the lock screen shows Pause for the bed, and the press went to
+  the podcast player, which was already paused.
 - **All night's night:** scenes darken and still, comets and meteors retire past 0.4, the orb
   calms. With "Moving scenes" off, Night sky, Fireflies, Lamplight and Rain on glass still darken.
   Before `UntimedNight`, All night never darkened.

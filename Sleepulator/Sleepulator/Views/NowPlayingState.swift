@@ -137,13 +137,13 @@ nonisolated enum PlayerClock {
 nonisolated enum NightLineCopy {
     /// - `timerRemaining`: seconds left on the sleep timer; 0 when none runs.
     /// - `endOfEpisode`: the timer follows this episode.
-    /// - `inTail`: the podcast has stopped and the sounds are fading out.
+    /// - `inTail`: the podcast has stopped and the sounds carry on.
     /// - `episodeRemaining`: wall-clock seconds to the episode's end (speed-scaled); nil when it
     ///   isn't known (a live stream, or before the player reports a length).
     /// - `tailMinutes`: the "keep sounds going" setting.
     static func line(timerRemaining: Double, endOfEpisode: Bool, inTail: Bool,
                      episodeRemaining: Double?, tailMinutes: Int) -> String {
-        if inTail { return "Sounds fading · \(span(timerRemaining)) left" }
+        if inTail { return "Sounds only · \(span(timerRemaining)) left" }
         guard timerRemaining > 0 else { return "Plays all night" }
         if endOfEpisode {
             let after = tailMinutes > 0 ? " · sounds go on \(tailMinutes) min" : ""

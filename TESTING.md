@@ -194,7 +194,7 @@ Install via Xcode onto the device (not the simulator). Then:
 4. **Ambient tail integrity** (2026-07-05, unverified): podcast + bed + a timer with a tail
    configured. ✅ At expiry the podcast stops and the bed carries on; during the tail neither
    the Live Activity nor the in-app "Still awake?" capsule offers "+15m" (the LA subtitle
-   reads "Winding down — ambient only", no truncation on small screens); a bed-only night
+   reads "Sounds only, then stops", no truncation on small screens); a bed-only night
    (no podcast loaded) gets NO tail — the timer stops when set.
 5. **A deadline missed during a pause** (2026-10-12, unverified): a mix only (no tail), a 5 min
    timer. Pause from the lock screen at 3 minutes, lock, wait 5 minutes, then Play from the lock
@@ -623,7 +623,7 @@ changes are the ones a simulator can't settle.
 3. **The ambient tail after a stop-with-episode.** Timer sheet → "Keep sounds going after the
    podcast stops" at 10 min. Bed + an episode; scrub to its last ~3 min; tap "Stop after this
    episode" (the line adds "· sounds go on 10 min"); lock. ✅ At the episode's end the podcast
-   stops, the next episode does NOT start, and the bed carries on ("Sounds fading · N min left"),
+   stops, the next episode does NOT start, and the bed carries on ("Sounds only · N min left"),
    then everything stops ~10 min later. Repeat with two or three episodes: every run gets the
    tail, never a hard stop at the episode's end. In the tail, tap Next or an Up Next title → the
    timer cancels and that episode is audible.
@@ -1426,7 +1426,7 @@ timer: 5 minutes. Afterwards, Settings ▸ Backup & support ▸ Export the playb
    Open the app: ✅ the card goes. Log: `card: ending 1 (left up by an earlier run)`.
    Once more, tapping "Stop audio" on the old card instead of opening the app: ✅ the card goes.
 5. **The usual night**, when convenient: a podcast, the bed, the ring's timer and your tail.
-   ✅ At the timer's end the card switches to "Winding down — ambient only" and counts the tail
+   ✅ At the timer's end the card switches to "Sounds only, then stops" and counts the tail
    (as designed, §3C.4); at the tail's end it goes. In the morning: ✅ no card.
 
 ### AG. 15 more minutes after the timer (added 2026-12-23, unit-tested only)
@@ -1472,6 +1472,25 @@ Do §AG first. Log line: `remote play after the timer: the bed comes back too`.
    lock screen without an episode, so iOS may send the press elsewhere.
 5. **Last Night keeps its sounds.** After a stop, open the app, press nothing, lock it, then open it
    again: ✅ Home's rows still name the sounds, and Play brings them back.
+
+### AI. The sounds stay up after the podcast (added 2026-12-25, unit-tested only)
+With "Keep sounds going after the podcast stops" set, only the podcast fades out at the timer's end.
+The sounds hold their level, then fade over the last ten minutes of the extra time. Before this they
+faded with the podcast, so the extra time started at about 3%. Use a 15 min timer: a 5 min one is
+inside the fade from its start. Podcast and sounds, tail at +15 min.
+1. **The hand-over, locked.** Listen to the last ten minutes: ✅ the podcast fades to nothing, the
+   sounds don't change. ✅ No jump up or gap when the podcast stops. Card: "Sounds only, then stops".
+2. **The end.** ✅ About five minutes later the sounds start to fade, and stop 15 minutes after the
+   podcast did.
+3. **Pause in the extra time.** On the lock screen, then with the earbuds' button: ✅ the sounds pause.
+   Play: ✅ podcast and sounds come back for 15 minutes. Note which button the lock screen shows.
+4. **Sounds only.** Play and pause an episode, later start sounds alone with a timer: ✅ they fade and
+   stop at the timer, with no extra time.
+5. **The choice stays in sight.** Ends page, just after opening the app, on All night, and in a
+   timer's last ten minutes: ✅ "Keep sounds going…" is there, with a line when it doesn't apply.
+6. **Silent podcast on AirPods** (reported 2026-12-24, not explained): the log had the podcast leaving
+   the app at full level, and it wasn't heard until the headphones were out. If it happens, note the
+   time, pause and Play once with the headphones still in, then export the log.
 
 ## Quick release checklist
 

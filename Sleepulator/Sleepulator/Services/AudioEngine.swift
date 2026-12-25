@@ -320,10 +320,13 @@ final class AudioEngine: ObservableObject {
     private var isMasterPauseTransition = false
     /// Something has played in this run of the app, so `currentBed` knows the last session's bed.
     private var hasPlayedThisRun = false
+    /// A podcast has played in this session, even if it has since paused or ended. The ambient tail
+    /// needs one: an episode merely left loaded gave a sounds-only night an extra hour.
+    private(set) var podcastInSession = false
     
     @Published var noiseOn = false { didSet { syncGenEngine(); if !isMasterPauseTransition { lastActiveSnapshot.noise = noiseOn }; noteSessionEdge(wasPlaying: oldValue || binauralOn || isPodPlaying) } }
     @Published var binauralOn = false { didSet { syncGenEngine(); if !isMasterPauseTransition { lastActiveSnapshot.bin = binauralOn }; noteSessionEdge(wasPlaying: noiseOn || oldValue || isPodPlaying) } }
-    @Published var isPodPlaying = false { didSet { syncGenEngine(); if !isMasterPauseTransition { lastActiveSnapshot.pod = isPodPlaying }; noteSessionEdge(wasPlaying: noiseOn || binauralOn || oldValue); notePodcastPlayingOverBed(wasPodPlaying: oldValue) } }
+    @Published var isPodPlaying = false { didSet { syncGenEngine(); if !isMasterPauseTransition { lastActiveSnapshot.pod = isPodPlaying }; noteSessionEdge(wasPlaying: noiseOn || binauralOn || oldValue); notePodcastPlayingOverBed(wasPodPlaying: oldValue); if isPodPlaying { podcastInSession = true } } }
 
     /// The Home night ring's remembered length in minutes (0 = All night), read when a session
     /// starts. Injectable so tests don't depend on what the simulator's defaults hold.
@@ -344,6 +347,8 @@ final class AudioEngine: ObservableObject {
         // This session's bed from here on (a second switch adds itself): a bed paused in an earlier
         // one must not come back on a podcast-only night.
         hasPlayedThisRun = true
+        // A pause under a running timer is the same night.
+        if sleepTimer.timerRemaining <= 0 { podcastInSession = false }
         lastActiveSnapshot.noise = noiseOn
         lastActiveSnapshot.bin = binauralOn
         beginSleepNight()
@@ -398,8 +403,11 @@ final class AudioEngine: ObservableObject {
     /// to resume (see `PodcastPlayer.onRemotePlay`).
     private func remotePlay() -> Bool {
         guard !focusMode, !isAnythingPlaying else { return false }
+        // Undoing a pause of the sounds alone brings them back at any hour (15 minutes at night, the
+        // ring's length by day).
+        let pausedTail = sleepTimer.inTail
         readyForPodcastPlay()   // an overdue timer, or a paused tail, ends first: then it has run out
-        guard sleepTimer.givesMoreMinutes else { return false }
+        guard pausedTail || sleepTimer.givesMoreMinutes else { return false }
         let hasEpisode = podPlayer.hasPlayer || podPlayer.isLoadingItem
         // iOS ended the silent app after the stop, and this is a new run of it: Last Night, as the
         // widget and Siri start it.
@@ -415,6 +423,17 @@ final class AudioEngine: ObservableObject {
         if bed.noise { noiseOn = true }
         if bed.bin { binauralOn = true }
         return !hasEpisode
+    }
+
+    /// Pause on the lock screen or the earbuds in the ambient tail. The podcast has already stopped
+    /// and the sounds are what plays, so it pauses them: left to the podcast player it did nothing.
+    /// Play then brings the whole mix back (`remotePlay`). Any other time it is the
+    /// podcast's alone, as before. True if it was dealt with here.
+    private func remotePause() -> Bool {
+        guard sleepTimer.inTail, !podcastIsPlayingOrStarting, isAnythingPlaying else { return false }
+        Log.timer.notice("remote pause in the ambient tail: the sounds pause")
+        pauseAll()
+        return true
     }
 
     /// A Sleep night begins: from rest, or by switching from Focus with the sound still playing
@@ -573,6 +592,11 @@ final class AudioEngine: ObservableObject {
     private var fadeMultiplier: Double = 1.0 {
         didSet { syncAllVolumes() }
     }
+    /// The bed's own fade: it differs from the podcast's when an ambient tail will follow the timer
+    /// (`SleepTimerService.bedFade`). Written every tick, so only a change syncs.
+    private var bedFadeMultiplier: Double = 1.0 {
+        didSet { if bedFadeMultiplier != oldValue { syncAllVolumes() } }
+    }
     
     func toggleMute() {
         isMuted.toggle()
@@ -586,7 +610,7 @@ final class AudioEngine: ObservableObject {
         // master multiplier, so it gets the same per-sample smoothing (a gentle dip/rise, not a
         // jump, when music starts/stops). The podcast isn't ducked: it's paused while music plays.
         genEngine.setMaster(masterMult * appleMusicDuck)
-        genEngine.setFade(multiplier: fadeMultiplier)
+        genEngine.setFade(multiplier: bedFadeMultiplier)
         // Podcast: the user target (slider × master × mute) and the sleep-timer fade go in as TWO
         // separate factors — mirroring the generative engine's master/fade split above. Folding the
         // fade into the target (the old single `* fadeMultiplier`) meant a fade that reached ~0 left
@@ -666,7 +690,9 @@ final class AudioEngine: ObservableObject {
         // same smooth per-sample ramp as the timer fade.
         pomodoro.phaseChangedFn = { [weak self] phase, running in
             guard let self else { return }
-            self.fadeMultiplier = (running && phase == .rest) ? 0.7 : 1.0
+            let level = (running && phase == .rest) ? 0.7 : 1.0
+            self.fadeMultiplier = level
+            self.bedFadeMultiplier = level
         }
 
         // PlaybackSettings holds the values + persistence; these callbacks apply each change to the
@@ -700,7 +726,7 @@ final class AudioEngine: ObservableObject {
         }
         // Ambient tail: at expiry the podcast pauses (keeping episode + position for "Resume
         // Last Night" — saveLastMix captures a loaded-but-paused episode) and the bed plays on
-        // for the configured span, continuing the fade. See SleepTimerService.beginTail().
+        // for the configured span, fading at its end. See SleepTimerService.beginTail().
         sleepTimer.stopPodcastFn = { [weak self] in
             // The tail deliberately silences the podcast for the night — a call ending after
             // the handoff must not resurrect it (see podWasPlayingBeforeInterruption).
@@ -716,13 +742,16 @@ final class AudioEngine: ObservableObject {
             // episode ending (the player is kept), while still excluding pure-bed nights —
             // whose timers should stop when the user said stop, not gain a near-silent
             // 15–60 min zombie tail. (`stopPodcastFn` is a pause — a no-op when idle.)
-            return self.hasLoadedEpisode && (self.noiseOn || self.binauralOn)
+            return self.podcastInSession && self.hasLoadedEpisode && (self.noiseOn || self.binauralOn)
         }
         sleepTimer.ambientTailFn = {
             Double(UserDefaults.standard.integer(forKey: "ambientTailMinutes")) * 60.0
         }
         sleepTimer.updateFadeMultFn = { [weak self] mult in
             self?.fadeMultiplier = mult
+        }
+        sleepTimer.updateBedFadeFn = { [weak self] mult in
+            self?.bedFadeMultiplier = mult
         }
         // The timer's lock-screen card asks what plays when it's looked at (SleepTimerCardRule).
         sleepTimer.isPlayingFn = { [weak self] in self?.isAnythingPlaying ?? false }
@@ -834,6 +863,7 @@ final class AudioEngine: ObservableObject {
         // and the tail drops the podcast a call would bring back (`stopPodcastFn`).
         podPlayer.onResume = { [weak self] in self?.readyForPodcastPlay() }
         podPlayer.onRemotePlay = { [weak self] in self?.remotePlay() ?? false }
+        podPlayer.onRemotePause = { [weak self] in self?.remotePause() ?? false }
 
         // Resume redirect — the fix for "the shown track isn't the one playing." With the
         // sleep-aware hold, an episode that finishes mid-timer advances the QUEUE (head = next,

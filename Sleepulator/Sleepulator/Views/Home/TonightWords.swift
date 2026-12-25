@@ -146,11 +146,11 @@ nonisolated enum TonightWords {
     // MARK: Ends
 
     /// How tonight ends: "All night", "45 min" (set, at rest), "38 min left", "With the episode",
-    /// "Sounds easing out". `remaining` is the sleep timer's (0 when none runs); playing with no
+    /// "Sounds only, 42 min left". `remaining` is the sleep timer's (0 when none runs); playing with no
     /// timer is honestly All night, whatever length the ring keeps for the next Play.
     static func ends(remaining: TimeInterval, inTail: Bool, endOfEpisode: Bool,
                      playing: Bool, lengthMinutes: Double) -> String {
-        if inTail { return "Sounds easing out" }
+        if inTail { return "Sounds only, " + timeLeft(remaining) }
         if remaining > 0 { return endOfEpisode ? "With the episode" : timeLeft(remaining) }
         if playing { return "All night" }
         let length = setLength(lengthMinutes)
@@ -160,7 +160,7 @@ nonisolated enum TonightWords {
     /// The same, in words: "45 minutes", "38 minutes left".
     static func endsSpoken(remaining: TimeInterval, inTail: Bool, endOfEpisode: Bool,
                            playing: Bool, lengthMinutes: Double) -> String {
-        if inTail { return "Sounds easing out" }
+        if inTail { return "Sounds only, " + timeLeftSpoken(remaining) }
         if remaining > 0 { return endOfEpisode ? "With the episode" : timeLeftSpoken(remaining) }
         if playing { return "All night" }
         let length = setLength(lengthMinutes)
@@ -179,7 +179,7 @@ nonisolated enum TonightWords {
     /// screen there is no "Ends" label beside it, so the episode's end says so in full.
     static func glance(remaining: TimeInterval, inTail: Bool, endOfEpisode: Bool, playing: Bool) -> String {
         guard playing else { return "Sounds off" }
-        if inTail { return "Sounds easing out" }
+        if inTail { return "Sounds only, " + timeLeft(remaining) }
         if remaining > 0 { return endOfEpisode ? "Ends with the episode" : timeLeft(remaining) }
         return "All night"
     }

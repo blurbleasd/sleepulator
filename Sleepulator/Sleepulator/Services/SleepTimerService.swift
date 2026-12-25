@@ -325,6 +325,9 @@ final class SleepTimerService: ObservableObject {
     /// the first tick after a Play: `overdueAfter`), and when the night really ended.
     var onTerminalStop: ((_ episode: Bool, _ reconciled: Bool, _ endedAt: Date) -> Void)?
     var updateFadeMultFn: ((Double) -> Void)?
+    /// The same for the bed (noise + binaural), which has a fade of its own: when a tail will follow,
+    /// only the podcast fades out at the timer's end (`bedFade`).
+    var updateBedFadeFn: ((Double) -> Void)?
 
     // MARK: Ambient tail — "keep the bed going after the podcast fades"
     /// Seconds of ambient-only playback appended after the podcast stops at expiry (0 = off).
@@ -339,20 +342,40 @@ final class SleepTimerService: ObservableObject {
     /// the Live Activity's "+15m": bumpTimer() drops the intent in-tail, and a visible button
     /// that haptics-then-does-nothing at the drowsiest moment of the night is worse than none.
     @Published private(set) var inTail = false
+    /// The timer that's running won't start a tail when it ends: it's in one, or it's the 15 more
+    /// minutes. The Ends page says so.
+    var skipsTail: Bool { inTail || (timerRemaining > 0 && !allowsTail) }
     private var tailDuration: TimeInterval = 1
-    /// The fade level at the moment the tail began. The tail fade continues DOWN from here —
-    /// never a jump back to full volume right as the podcast drops out (that's a wake-up).
+    /// The bed's level at the moment the tail began: full, unless the tail was only chosen once the
+    /// bed had begun to fade. The tail holds it, then fades it over its last ten minutes — never a
+    /// jump back up right as the podcast drops out (that's a wake-up).
     private var tailStartMult: Double = 1.0
-    /// Last multiplier handed to `updateFadeMultFn` — the tail's starting point.
+    /// Last multipliers handed to `updateFadeMultFn` and `updateBedFadeFn` (the tail's start).
     private var lastFadeMult: Double = 1.0
+    private var lastBedFade: Double = 1.0
+
+    /// The bed's level while the timer's own fade is at `mult`. With a tail to follow it holds where
+    /// it is: it used to fade with the podcast, so the "60 more minutes" of sounds started at 3%.
+    /// Held, never raised: a tail chosen mid-fade keeps the level the bed has reached.
+    private func bedFade(at mult: Double) -> Double {
+        guard mult < 1 else { return 1 }
+        return allowsTail && ambientTailFn() > 0 && tailEligibleFn() ? lastBedFade : mult
+    }
+
+    private func setFades(podcast: Double, bed: Double) {
+        lastFadeMult = podcast
+        lastBedFade = bed
+        updateFadeMultFn?(podcast)
+        updateBedFadeFn?(bed)
+    }
 
     /// Phase 1 → 2 of the terminal stop: silence the podcast, extend the deadline by the tail,
-    /// and let the (already partly faded) ambient bed carry on, easing to silence over the tail.
+    /// and let the ambient bed carry on at its level, fading out over the tail's last ten minutes.
     /// Runs on the main queue (callers are tick()/externalTick() main-queue blocks).
     private func beginTail() {
         inTail = true
         tailDuration = max(60, ambientTailFn())
-        tailStartMult = lastFadeMult
+        tailStartMult = lastBedFade
         stopPodcastFn?()
         let end = Date().addingTimeInterval(tailDuration)
         sleepTimerEnd = end
@@ -390,7 +413,7 @@ final class SleepTimerService: ObservableObject {
         didFire = false
         self.timerRemaining = Double(minutes) * 60
         self.timerTotal = Double(minutes) * 60
-        updateFadeMultFn?(1.0)
+        setFades(podcast: 1, bed: 1)
 
         backstop.schedule(after: Double(minutes) * 60)
 
@@ -426,7 +449,7 @@ final class SleepTimerService: ObservableObject {
         sleepTimerEnd = Date().addingTimeInterval(remaining)   // approx, for the Live Activity countdown
         self.timerRemaining = remaining
         self.timerTotal = remaining
-        updateFadeMultFn?(1.0)
+        setFades(podcast: 1, bed: 1)
         // Approximate net only — the real episode end is driven by the playback clock via
         // externalTick, but if the app is suspended through it this still flags the deadline.
         backstop.schedule(after: remaining)
@@ -490,8 +513,7 @@ final class SleepTimerService: ObservableObject {
         // final 90 s (or the whole episode if it's shorter than that), full volume before then.
         let fadeDur = min(90.0, max(1.0, self.timerTotal))
         let mult = Double(AudioMath.getFadeMultiplier(timerRemaining: remaining, fadeDuration: fadeDur))
-        lastFadeMult = mult
-        updateFadeMultFn?(mult)
+        setFades(podcast: mult, bed: bedFade(at: mult))
     }
 
     func backgroundTick() {
@@ -533,8 +555,8 @@ final class SleepTimerService: ObservableObject {
                 return
             }
             // Ambient tail (phase 1 → 2): with a tail configured and a podcast still in the
-            // mix, stop only the podcast and extend the deadline — the bed plays on, fading
-            // from its current level over the tail. The final stop fires at the new deadline.
+            // mix, stop only the podcast and extend the deadline — the bed plays on at its level
+            // and fades at the tail's end. The final stop fires at the new deadline.
             if self.allowsTail, !self.inTail, !self.didFire, self.ambientTailFn() > 0, self.tailEligibleFn() {
                 self.beginTail()
                 return
@@ -555,13 +577,15 @@ final class SleepTimerService: ObservableObject {
         if Int(remaining) != Int(self.timerRemaining) {
             self.timerRemaining = remaining
         }
-        // During the tail, continue DOWN from the level the fade had already reached
-        // (tailStartMult) across the tail span — never back up to full volume.
-        let mult: Double = self.inTail
-            ? self.tailStartMult * Double(AudioMath.getFadeMultiplier(timerRemaining: remaining, fadeDuration: self.tailDuration))
-            : Double(AudioMath.getFadeMultiplier(timerRemaining: remaining))
-        self.lastFadeMult = mult
-        self.updateFadeMultFn?(mult)
+        // In the tail the podcast is paused and stays at the level its fade reached; the bed holds
+        // `tailStartMult`, then fades over the last ten minutes as any night's end does.
+        if self.inTail {
+            let fade = Double(AudioMath.getFadeMultiplier(timerRemaining: remaining, fadeDuration: min(600, self.tailDuration)))
+            self.setFades(podcast: self.lastFadeMult, bed: self.tailStartMult * fade)
+        } else {
+            let mult = Double(AudioMath.getFadeMultiplier(timerRemaining: remaining))
+            self.setFades(podcast: mult, bed: self.bedFade(at: mult))
+        }
     }
 
     func bumpTimer() {
@@ -581,7 +605,7 @@ final class SleepTimerService: ObservableObject {
             self.timerTotal += 15 * 60
 
             if self.timerRemaining > 600 {
-                self.updateFadeMultFn?(1.0)
+                self.setFades(podcast: 1, bed: 1)
             }
 
             Log.timer.notice("sleep timer +15m → \(Int(self.timerRemaining), privacy: .public)s left")
@@ -605,7 +629,6 @@ final class SleepTimerService: ObservableObject {
         timerRemaining = 0
         inTail = false
         tailStartMult = 1.0
-        lastFadeMult = 1.0
         // Tear down the out-of-process net too: the in-process stop fired, or the user/mode
         // switch cancelled the timer. (Also fires on the terminal stop, which calls this.)
         backstop.cancel()
@@ -613,8 +636,8 @@ final class SleepTimerService: ObservableObject {
         if let start = untimedStart {
             untimedStart = min(start, now().addingTimeInterval(-reached * UntimedNight.settle))
         }
-        updateFadeMultFn?(1.0)
-        
+        setFades(podcast: 1, bed: 1)
+
         endLiveActivity()
         
 

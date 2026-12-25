@@ -238,6 +238,14 @@ code a rule protects. If the two disagree, this file wins.
     it, so a lock after the stop keeps Last Night's sounds. A run that has played nothing saves none.
   - The Ends page's Play ends a countdown a pause left running first (`SessionStart`), so the length
     just picked wins.
+- **The podcast and the bed fade apart when an ambient tail follows.** `SleepTimerService.setFades`:
+  the podcast fades over the timer's last ten minutes; the bed holds (`bedFade`), then fades over the
+  tail's last ten. The bed is held, never raised: a tail chosen mid-fade keeps the level reached. With
+  no tail to come (none set, no podcast in the session, the 15 more minutes) both fade together. The
+  tail needs a podcast that played in this session (`AudioEngine.podcastInSession`), not one merely
+  loaded. In the tail a remote Pause, or the earbuds' one button, pauses the bed
+  (`AudioEngine.remotePause`), and the next Play brings the mix back at any hour. The Ends page always
+  shows the tail choice, with `TimerCopy.tailNote` for when it doesn't apply.
 - **All night gets a night too.** Untimed, `nightProgress` runs on the clock (`UntimedNight`:
   0 → 1 over 45 min from the session's start; a pause under 30 min keeps it, a longer one ends it;
   a switch to Focus ends it). Visual only: the audio fade never reads it. Views that darken with it

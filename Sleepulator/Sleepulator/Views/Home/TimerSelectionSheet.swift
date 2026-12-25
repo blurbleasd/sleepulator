@@ -1,13 +1,13 @@
 import SwiftUI
 
 /// The timer sheet's one line of consequence copy. Pure so the tests can pin it to the real fade
-/// (AudioMath.getFadeMultiplier: the last 600 s; the ambient tail eases down from there).
+/// (AudioMath.getFadeMultiplier: the last 600 s, of the tail when there is one).
 enum TimerCopy {
     static func consequence(minutes: Int, tailMinutes: Int) -> String {
-        // The whole bed fades with the timer, so in the tail the sounds are already very low:
-        // "softly" is the honest word, not "ease out".
+        // Only the podcast fades at the timer's end; the sounds hold, then fade over the tail's
+        // last ten minutes (SleepTimerService.bedFade).
         if tailMinutes > 0 {
-            return "The podcast stops at \(minutes) min. Your sounds carry on softly for \(tailMinutes) more."
+            return "The podcast stops at \(minutes) min. Your sounds carry on for \(tailMinutes) more, fading at the end."
         }
         return minutes > 10 ? "Fades out over the last 10 min, then stops." : "Fades out gently, then stops."
     }
@@ -26,8 +26,20 @@ enum TimerCopy {
     /// What the end-of-episode timer does, said once (its fade is the same last ten minutes).
     static func afterEpisode(tailMinutes: Int) -> String {
         tailMinutes > 0
-            ? "The podcast stops at the episode's end. Your sounds carry on softly for \(tailMinutes) more."
+            ? "The podcast stops at the episode's end. Your sounds carry on for \(tailMinutes) more, fading at the end."
             : "Fades out as the episode ends, then stops."
+    }
+
+    /// Under the Ends page's "Keep sounds going" choice: why it does nothing as things stand, or nil
+    /// when it applies. The choice used to hide instead, and read as removed from the app.
+    /// - `currentTimerSkipsIt`: the tail is already running, or it's the 15 more minutes.
+    /// - `timerRunning`: a timer runs, even with the ring on All night (Siri's, or an episode's), so
+    ///   the choice counts whatever the ring says.
+    /// - `podcastAndSounds`: both are in tonight's mix (`SessionStart.hasPodcastAndSounds`).
+    static func tailNote(currentTimerSkipsIt: Bool, timerRunning: Bool, allNight: Bool, podcastAndSounds: Bool) -> String? {
+        if currentTimerSkipsIt { return "Counts from your next timer." }
+        if allNight && !timerRunning { return "Applies when you pick a length." }
+        return podcastAndSounds ? nil : "Applies when a podcast plays with your sounds."
     }
 }
 
@@ -55,8 +67,7 @@ struct TimerSelectionSheet: View {
     /// with Home's "… · All night" line that opened it. It used to open on its own stored 30 min,
     /// and its commit then set the ring to 30 for later nights too.
     @State private var allNight = false
-    /// Ambient-only span appended after the podcast stops at expiry (0 = off). Read live by
-    /// SleepTimerService, so changing it mid-timer still applies.
+    /// Set by `AmbientTailChoice`; read here for the consequence line.
     @AppStorage("ambientTailMinutes") private var ambientTailMinutes = 0
     /// The Home night ring's length. Starting a timer here sets it; turning the timer off returns
     /// the ring to All night, so the ring and Play keep agreeing with what you last chose.
@@ -75,11 +86,9 @@ struct TimerSelectionSheet: View {
     }
     /// The Ends page has "After this episode" picked.
     private var episodeChosen: Bool { embedded && afterEpisode && episodeOffered }
-    /// The tail only runs with a podcast loaded AND a sound bed on (SleepTimerService's
-    /// tailEligibleFn).
-    private var tailMinutes: Int {
-        audio.hasLoadedEpisode && (audio.noiseOn || audio.binauralOn) ? ambientTailMinutes : 0
-    }
+    /// The tail only runs with a podcast loaded AND a sound bed on. At rest that is what Play would
+    /// start: after a relaunch the line said "then stops" for a night with a tail.
+    private var tailMinutes: Int { SessionStart.hasPodcastAndSounds(audio) ? ambientTailMinutes : 0 }
 
     /// The commit's words, or nil when it has nothing to change (no button then, never "Done").
     private var commitTitle: String? {
@@ -214,41 +223,11 @@ struct TimerSelectionSheet: View {
 
                 // Ambient tail — only meaningful when a podcast is in the mix: at expiry (or the
                 // episode's end) the podcast stops and the noise bed keeps fading for this span.
-                // All night has no expiry, so it isn't offered then.
-                if audio.hasLoadedEpisode && (!allNight || episodeChosen) {
-                    VStack(spacing: 8) {
-                        Text("Keep sounds going after the podcast stops")
-                            .font(.app(.footnote))
-                            .foregroundColor(pal.dim)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, UI.xxl)
-                        FoldingChipRow(values: [0, 15, 30, 60], spacing: UI.sm) { mins in
-                            let selected = ambientTailMinutes == mins
-                            Button(action: {
-                                withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.85)) { ambientTailMinutes = mins }
-                                UISelectionFeedbackGenerator().selectionChanged()
-                            }) {
-                                Text(mins == 0 ? "Off" : embedded ? "+\(mins) min" : "+\(mins)m")
-                                    .font(.app(.subheadline, weight: .semibold))
-                                    .padding(.horizontal, UI.md)
-                                    .padding(.vertical, UI.sm)
-                                    .foregroundColor(selected ? pal.text : pal.dim)
-                                    .background(Capsule().fill(selected ? pal.accent.opacity(0.18) : pal.text.opacity(0.06)))
-                                    .overlay {
-                                        Capsule().strokeBorder(
-                                            selected
-                                                ? LinearGradient(colors: [pal.accent.opacity(0.7), pal.accent.opacity(0.15)],
-                                                                 startPoint: .top, endPoint: .bottom)
-                                                : LinearGradient(colors: [pal.text.opacity(0.12), pal.text.opacity(0.12)],
-                                                                 startPoint: .top, endPoint: .bottom),
-                                            lineWidth: selected ? 1 : 0.5)
-                                    }
-                            }
-                            .frame(minWidth: 44, minHeight: 44)
-                            .accessibilityLabel(mins == 0 ? "Stop sounds with the podcast" : "Sounds continue \(mins) minutes after the podcast stops")
-                            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-                        }
-                    }
+                // The Ends page always shows it, with a line for when it doesn't apply: hidden, it
+                // looked gone after every relaunch (nothing loaded yet). The old sheet still hides it.
+                if embedded || (audio.hasLoadedEpisode && !allNight) {
+                    AmbientTailChoice(audio: audio, sleepTimer: audio.sleepTimer, pal: pal,
+                                      allNight: allNight && !episodeChosen, embedded: embedded)
                 }
 
                 // Single commit. With nothing playing it starts the mix too: a countdown over
@@ -359,6 +338,73 @@ struct TimerSelectionSheet: View {
         .frame(minWidth: 44, minHeight: 44)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// "Keep sounds going after the podcast stops": off, or how long. On the Ends page it stays in the
+/// last ten minutes too, when the length is locked: SleepTimerService reads it live when the timer
+/// ends, so a change then still counts.
+struct AmbientTailChoice: View {
+    @ObservedObject var audio: AudioEngine
+    @ObservedObject var sleepTimer: SleepTimerService
+    let pal: Palette
+    let allNight: Bool
+    let embedded: Bool
+    /// Ambient-only span appended after the podcast stops at expiry (0 = off).
+    @AppStorage("ambientTailMinutes") private var ambientTailMinutes = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var note: String? {
+        guard embedded else { return nil }
+        return TimerCopy.tailNote(currentTimerSkipsIt: sleepTimer.skipsTail,
+                                  timerRunning: sleepTimer.timerRemaining > 0, allNight: allNight,
+                                  podcastAndSounds: SessionStart.hasPodcastAndSounds(audio))
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Text("Keep sounds going after the podcast stops")
+                .font(.app(.footnote))
+                .foregroundColor(pal.dim)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, UI.xxl)
+            FoldingChipRow(values: [0, 15, 30, 60], spacing: UI.sm) { mins in
+                let selected = ambientTailMinutes == mins
+                Button(action: {
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.85)) { ambientTailMinutes = mins }
+                    UISelectionFeedbackGenerator().selectionChanged()
+                }) {
+                    Text(mins == 0 ? "Off" : embedded ? "+\(mins) min" : "+\(mins)m")
+                        .font(.app(.subheadline, weight: .semibold))
+                        .padding(.horizontal, UI.md)
+                        .padding(.vertical, UI.sm)
+                        .foregroundColor(selected ? pal.text : pal.dim)
+                        .background(Capsule().fill(selected ? pal.accent.opacity(0.18) : pal.text.opacity(0.06)))
+                        .overlay {
+                            Capsule().strokeBorder(
+                                selected
+                                    ? LinearGradient(colors: [pal.accent.opacity(0.7), pal.accent.opacity(0.15)],
+                                                     startPoint: .top, endPoint: .bottom)
+                                    : LinearGradient(colors: [pal.text.opacity(0.12), pal.text.opacity(0.12)],
+                                                     startPoint: .top, endPoint: .bottom),
+                                lineWidth: selected ? 1 : 0.5)
+                        }
+                }
+                .frame(minWidth: 44, minHeight: 44)
+                .accessibilityLabel(mins == 0 ? "Stop sounds with the podcast" : "Sounds continue \(mins) minutes after the podcast stops")
+                .accessibilityHint(note ?? "")
+                .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+            }
+            if let note {
+                Text(note)
+                    .font(.app(.footnote))
+                    .foregroundColor(pal.dim)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, UI.xxl)
+            }
+        }
     }
 }
 

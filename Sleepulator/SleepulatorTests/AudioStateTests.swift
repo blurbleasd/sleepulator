@@ -1102,6 +1102,77 @@ final class SleepTimerTailTests: XCTestCase {
         XCTAssertFalse(svc.inTail, "cancel must clear the tail so bump surfaces can return")
     }
 
+    /// Value: protects=the sounds stay up through the podcast's fade and the tail, then fade over its
+    /// last ten minutes, and never rise on their own; fails_when=the bed fades with the podcast again
+    /// (the tail then plays at 3%), or a tail chosen mid-fade lifts it; seam=updateBedFadeFn;
+    /// no_claim=what is heard (TESTING §AI)
+    func testWithATailOnlyThePodcastFadesAtTheTimersEnd() {
+        func run(tail: @escaping () -> Double, eligible: Bool = true, allowsTail: Bool = true)
+            -> (svc: SleepTimerService, podcast: FadeLog, bed: FadeLog, at: (Double) -> Void) {
+            let svc = SleepTimerService()
+            svc.backstop = NoopBackstop()
+            svc.cards = FakeSleepTimerCards()
+            svc.stopPodcastFn = { }
+            svc.ambientTailFn = tail
+            svc.tailEligibleFn = { eligible }
+            let podcast = FadeLog(), bed = FadeLog()
+            svc.updateFadeMultFn = { podcast.values.append($0) }
+            svc.updateBedFadeFn = { bed.values.append($0) }
+            svc.startSleepTimer(minutes: 30, allowsTail: allowsTail)
+            let start = Date()
+            return (svc, podcast, bed, { svc.handleTick(at: start.addingTimeInterval($0)) })
+        }
+
+        // An hour of sounds after 30 minutes.
+        let hour = run(tail: { 3600 })
+        hour.at(29 * 60)
+        XCTAssertLessThan(hour.podcast.values.last!, 0.05)
+        XCTAssertEqual(hour.bed.values.last!, 1, "the sounds hold while the podcast fades")
+        hour.at(30 * 60 + 1)
+        XCTAssertTrue(hour.svc.inTail)
+        // The tail counts from when it began, which is really now.
+        for (minutes, level) in [(1.0, 1.0), (49, 1), (55, 0.25)] {
+            hour.at(minutes * 60)
+            XCTAssertEqual(hour.bed.values.last!, level, accuracy: 0.01, "\(minutes) min into the tail")
+        }
+        XCTAssertLessThan(hour.podcast.values.last!, 0.05, "the podcast never comes back up")
+        hour.svc.cancelTimer()
+        XCTAssertEqual(hour.bed.values.last!, 1)
+
+        // No tail to come: together, as ever. The 15 more minutes have none either.
+        for r in [run(tail: { 0 }), run(tail: { 3600 }, eligible: false), run(tail: { 3600 }, allowsTail: false)] {
+            r.at(25 * 60)
+            XCTAssertEqual(r.bed.values.last!, 0.25, accuracy: 0.01)
+            XCTAssertEqual(r.podcast.values.last!, 0.25, accuracy: 0.01)
+            r.svc.cancelTimer()
+        }
+
+        // Chosen mid-fade: the sounds hold the level they've reached, never back up. Then "+15 min".
+        var tail = 0.0
+        let late = run(tail: { tail })
+        late.at(25 * 60)
+        tail = 3600
+        late.at(29 * 60)
+        XCTAssertEqual(late.bed.values.last!, 0.25, accuracy: 0.01)
+        late.svc.bumpTimer()
+        XCTAssertEqual(late.bed.values.last!, 1)
+        XCTAssertEqual(late.podcast.values.last!, 1)
+        late.svc.cancelTimer()
+
+        // "After this episode" too.
+        let log = FadeLog()
+        let svc = SleepTimerService()
+        svc.backstop = NoopBackstop()
+        svc.cards = FakeSleepTimerCards()
+        svc.ambientTailFn = { 3600 }
+        svc.tailEligibleFn = { true }
+        svc.updateBedFadeFn = { log.values.append($0) }
+        svc.startEndOfEpisode(remaining: 600)
+        svc.externalTick(remaining: 20)
+        XCTAssertEqual(log.values.last!, 1)
+        svc.cancelTimer()
+    }
+
     func testBumpStillWorksBeforeTheTail() {
         let svc = SleepTimerService()
         svc.backstop = NoopBackstop()
@@ -1398,7 +1469,7 @@ final class SleepTimerCardFaceTests: XCTestCase {
         XCTAssertFalse(episode.offersBump)
 
         let tail = SleepTimerCardFace(state(endsIn: 3600, tail: true), isStale: false, now: now)
-        XCTAssertEqual(tail.subtitle, "Winding down — ambient only")
+        XCTAssertEqual(tail.subtitle, "Sounds only, then stops")
         XCTAssertFalse(tail.offersBump)
 
         var handed = state(endsIn: 600)
@@ -2429,7 +2500,33 @@ final class ClarityCopyTests: XCTestCase {
         XCTAssertEqual(TimerCopy.consequence(minutes: 30, tailMinutes: 0), "Fades out over the last 10 min, then stops.")
         XCTAssertEqual(TimerCopy.consequence(minutes: 5, tailMinutes: 0), "Fades out gently, then stops.")
         XCTAssertEqual(TimerCopy.consequence(minutes: 30, tailMinutes: 15),
-                       "The podcast stops at 30 min. Your sounds carry on softly for 15 more.")
+                       "The podcast stops at 30 min. Your sounds carry on for 15 more, fading at the end.")
+    }
+
+    /// Value: protects=the Ends page's "Keep sounds going" line says why the choice does nothing, and
+    /// stays quiet when it applies; fails_when=the order of the reasons or the 15 more minutes' rule
+    /// changes; seam=none
+    @MainActor
+    func testTailChoiceSaysWhenItDoesNotApply() {
+        func note(skips: Bool = false, running: Bool = false, allNight: Bool = false, both: Bool = true) -> String? {
+            TimerCopy.tailNote(currentTimerSkipsIt: skips, timerRunning: running, allNight: allNight, podcastAndSounds: both)
+        }
+        XCTAssertNil(note())
+        XCTAssertEqual(note(both: false), "Applies when a podcast plays with your sounds.")
+        XCTAssertEqual(note(allNight: true, both: false), "Applies when you pick a length.")
+        XCTAssertNil(note(running: true, allNight: true), "Siri's timer runs with the ring on All night")
+        XCTAssertEqual(note(skips: true, allNight: true, both: false), "Counts from your next timer.")
+
+        let timer = SleepTimerService()
+        timer.cards = FakeSleepTimerCards()
+        defer { timer.cancelTimer() }
+        XCTAssertFalse(timer.skipsTail, "no timer")
+        timer.startSleepTimer(minutes: 30)
+        XCTAssertFalse(timer.skipsTail)
+        timer.startSleepTimer(minutes: 15, allowsTail: false)
+        XCTAssertTrue(timer.skipsTail, "the 15 more minutes end together")
+        timer.cancelTimer()
+        XCTAssertFalse(timer.skipsTail)
     }
 
     func testTimerCopyAtTheFadeBoundary() {
@@ -2470,7 +2567,7 @@ final class NightLineCopyTests: XCTestCase {
     }
 
     func testTailAndUnknownLength() {
-        XCTAssertEqual(line(timer: 12 * 60, tail: true, episode: nil), "Sounds fading · 12 min left")
+        XCTAssertEqual(line(timer: 12 * 60, tail: true, episode: nil), "Sounds only · 12 min left")
         XCTAssertEqual(line(timer: 38 * 60, episode: nil), "Timer ends in 38 min")
     }
 
@@ -2601,7 +2698,7 @@ final class NightRingMathTests: XCTestCase {
         XCTAssertEqual(NightLine.timerText(remaining: 0, inTail: false, endOfEpisode: false, playing: true, lengthMinutes: 45), "All night")
         XCTAssertEqual(NightLine.timerText(remaining: 61, inTail: false, endOfEpisode: false, playing: true, lengthMinutes: 45), "2m left")
         XCTAssertEqual(NightLine.timerText(remaining: 600, inTail: false, endOfEpisode: true, playing: true, lengthMinutes: 0), "Ends with the episode")
-        XCTAssertEqual(NightLine.timerText(remaining: 600, inTail: true, endOfEpisode: false, playing: true, lengthMinutes: 0), "Sounds easing out")
+        XCTAssertEqual(NightLine.timerText(remaining: 600, inTail: true, endOfEpisode: false, playing: true, lengthMinutes: 0), "Sounds only · 10m left")
     }
 }
 
@@ -5331,6 +5428,71 @@ final class PodcastLoadHoldTests: XCTestCase {
         }
     }
 
+    /// Value: protects=Pause on the lock screen stops the sounds once the podcast has ended, and the
+    /// next Play brings the mix back for 15 minutes; fails_when=the press stops at the podcast player,
+    /// already paused; seam=none; no_claim=which button iOS shows then (TESTING §AI)
+    func testARemotePauseInTheTailPausesTheSounds() async {
+        let (e, _) = await night(hour: 2)
+        defer { e.stopAll() }
+        e.noiseOn = true
+        XCTAssertTrue(e.podPlayer.remotePlay())
+        let playing = await waitUntil { e.isPodPlaying }
+        XCTAssertTrue(playing)
+        XCTAssertTrue(e.podPlayer.remotePause())
+        let quiet = await waitUntil { !e.isPodPlaying }
+        XCTAssertTrue(quiet && e.noiseOn, "before the timer's end it is the podcast's alone")
+
+        e.sleepTimer.ambientTailFn = { 15 * 60 }
+        e.sleepTimer.startSleepTimer(minutes: 0)
+        e.sleepTimer.handleTick(at: Date())
+        XCTAssertTrue(e.sleepTimer.inTail)
+        XCTAssertTrue(e.podPlayer.remotePause())
+        XCTAssertFalse(e.noiseOn)
+        XCTAssertTrue(e.podPlayer.remotePlay())
+        XCTAssertTrue(e.noiseOn)
+        XCTAssertFalse(e.sleepTimer.inTail)
+        XCTAssertEqual(e.sleepTimer.timerTotal, 15 * 60)
+        let back = await waitUntil { e.isPodPlaying }
+        XCTAssertTrue(back)
+
+        // By day, with the earbuds' one button: the sounds pause and come back too.
+        let (day, clock) = await night(hour: 14)
+        defer { day.stopAll() }
+        _ = clock
+        day.noiseOn = true
+        XCTAssertTrue(day.podPlayer.remotePlay())
+        let dayPlaying = await waitUntil { day.isPodPlaying }
+        XCTAssertTrue(dayPlaying)
+        day.sleepTimer.ambientTailFn = { 15 * 60 }
+        day.sleepTimer.startSleepTimer(minutes: 0)
+        day.sleepTimer.handleTick(at: Date())
+        let podStopped = await waitUntil { !day.isPodPlaying }
+        XCTAssertTrue(day.sleepTimer.inTail && podStopped)
+        XCTAssertFalse(day.podPlayer.remoteToggle())
+        XCTAssertFalse(day.noiseOn)
+        XCTAssertTrue(day.podPlayer.remoteToggle())
+        XCTAssertTrue(day.noiseOn)
+    }
+
+    /// Value: protects=a sounds-only night ends at its timer though an episode is still loaded;
+    /// fails_when=the tail goes by a loaded episode again; seam=none
+    func testAnEpisodeLeftLoadedGivesASoundsOnlyNightNoTail() async {
+        let (e, _) = await night(hour: 2)
+        defer { e.stopAll() }
+        XCTAssertTrue(e.podPlayer.remotePlay())
+        let playing = await waitUntil { e.isPodPlaying }
+        XCTAssertTrue(playing)
+        e.noiseOn = true
+        XCTAssertTrue(e.sleepTimer.tailEligibleFn())
+        e.podPlayer.pause()
+        let quiet = await waitUntil { !e.isPodPlaying }
+        XCTAssertTrue(quiet && e.sleepTimer.tailEligibleFn(), "paused or ended early, it was still tonight's")
+        e.stopAll()
+        e.noiseOn = true
+        XCTAssertTrue(e.hasLoadedEpisode)
+        XCTAssertFalse(e.sleepTimer.tailEligibleFn())
+    }
+
     // Value: protects=headphones out during a load holds it; fails_when=the route handler checks isPodPlaying only; why_new=only the call path was tested; seam=none
     func testHeadphonesOutDuringALoadKeepsItOffTheSpeaker() async {
         // AirPods out right after tapping an episode: it must not start on the speaker and wake the room.
@@ -7668,7 +7830,7 @@ final class TonightWordsTests: XCTestCase {
         XCTAssertEqual(ends(playing: true, length: 45), "All night")
         XCTAssertEqual(ends(38 * 60, playing: true, length: 45), "38 min left")
         XCTAssertEqual(ends(38 * 60, episode: true, playing: true), "With the episode")
-        XCTAssertEqual(ends(0, tail: true, playing: true), "Sounds easing out")
+        XCTAssertEqual(ends(42 * 60, tail: true, playing: true), "Sounds only, 42 min left")
         // A paused countdown still has its time left.
         XCTAssertEqual(ends(38 * 60), "38 min left")
     }
@@ -7692,8 +7854,8 @@ final class TonightWordsTests: XCTestCase {
         // On a black screen there's no "Ends" label beside it.
         XCTAssertEqual(TonightWords.glance(remaining: 600, inTail: false, endOfEpisode: true, playing: true),
                        "Ends with the episode")
-        XCTAssertEqual(TonightWords.glance(remaining: 0, inTail: true, endOfEpisode: false, playing: true),
-                       "Sounds easing out")
+        XCTAssertEqual(TonightWords.glance(remaining: 42 * 60, inTail: true, endOfEpisode: false, playing: true),
+                       "Sounds only, 42 min left")
         XCTAssertEqual(TonightWords.glance(remaining: 600, inTail: false, endOfEpisode: false, playing: false),
                        "Sounds off")
     }
